@@ -54,6 +54,10 @@ typedef struct BombersNotebook {
     /* 0xA8 */ s32 scrollOffset;
 } BombersNotebook; // size = 0xAC
 
+#ifdef RAM_4MB
+#define NOTEBOOK_FRAMEBUFFER(play) ((void*)ALIGN64((uintptr_t)(play)->objectCtx.roomSpaceStart))
+#endif
+
 void BombersNotebook_Draw(BombersNotebook* this, struct GraphicsContext* gfxCtx);
 void BombersNotebook_Update(struct PlayState* play, BombersNotebook* this, struct Input* input);
 void BombersNotebook_Init(BombersNotebook* this);

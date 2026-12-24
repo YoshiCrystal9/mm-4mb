@@ -38,23 +38,43 @@ uintptr_t KaleidoManager_FaultAddrConv(uintptr_t address, void* param) {
     return 0;
 }
 
+#ifdef RAM_4MB
+// The code of these overlays is paged, only their variables have to be initialized
+extern u8 _ovl_kaleido_scopeSegmentBssStart[];
+extern u8 _ovl_player_actorSegmentBssStart[];
+
+void KaleidoManager_LoadOvl(KaleidoMgrOverlay* ovl) {
+    u8* bssStart = (ovl == &gKaleidoMgrOverlayTable[KALEIDO_OVL_KALEIDO_SCOPE]) ? _ovl_kaleido_scopeSegmentBssStart
+                                                                                : _ovl_player_actorSegmentBssStart;
+
+    ovl->loadedRamAddr = ovl->vramStart;
+    DmaMgr_RequestSync(ovl->vramStart, ovl->file.vromStart, ovl->file.vromEnd - ovl->file.vromStart);
+    bzero(bssStart, (uintptr_t)ovl->vramEnd - (uintptr_t)bssStart);
+    ovl->offset = 0;
+    gKaleidoMgrCurOvl = ovl;
+}
+#else
 void KaleidoManager_LoadOvl(KaleidoMgrOverlay* ovl) {
     ovl->loadedRamAddr = sKaleidoAreaPtr;
     Overlay_Load(ovl->file.vromStart, ovl->file.vromEnd, ovl->vramStart, ovl->vramEnd, ovl->loadedRamAddr);
     ovl->offset = (uintptr_t)ovl->loadedRamAddr - (uintptr_t)ovl->vramStart;
     gKaleidoMgrCurOvl = ovl;
 }
+#endif
 
 void KaleidoManager_ClearOvl(KaleidoMgrOverlay* ovl) {
     if (ovl->loadedRamAddr != NULL) {
         ovl->offset = 0;
+#ifndef RAM_4MB
         bzero(ovl->loadedRamAddr, (uintptr_t)ovl->vramEnd - (uintptr_t)ovl->vramStart);
+#endif
         ovl->loadedRamAddr = NULL;
         gKaleidoMgrCurOvl = NULL;
     }
 }
 
 void KaleidoManager_Init(PlayState* play) {
+#ifndef RAM_4MB
     s32 largestSize = 0;
     s32 size;
     u32 i;
@@ -67,6 +87,7 @@ void KaleidoManager_Init(PlayState* play) {
     }
 
     sKaleidoAreaPtr = THA_AllocTailAlign16(&play->state.tha, largestSize);
+#endif
     gKaleidoMgrCurOvl = NULL;
     Fault_AddAddrConvClient(&sKaleidoMgrFaultAddrConvClient, KaleidoManager_FaultAddrConv, NULL);
 }
@@ -82,6 +103,11 @@ void KaleidoManager_Destroy(void) {
     sKaleidoAreaPtr = NULL;
 }
 
+#ifdef RAM_4MB
+void* KaleidoManager_GetRamAddr(void* vram) {
+    return vram;
+}
+#else
 void* KaleidoManager_GetRamAddr(void* vram) {
     KaleidoMgrOverlay* ovl = gKaleidoMgrCurOvl;
 
@@ -104,3 +130,4 @@ void* KaleidoManager_GetRamAddr(void* vram) {
 
     return (void*)((uintptr_t)vram + ovl->offset);
 }
+#endif

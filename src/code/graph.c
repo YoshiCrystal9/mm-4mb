@@ -364,18 +364,28 @@ void Graph_ThreadEntry(void* arg) {
 
     PRINTF(T("グラフィックスレッド実行開始\n", "Start graphic thread execution\n"));
 
+#ifdef RAM_4MB
+    gZBufferLoRes = (void*)gLoBuffer.zBuffer;
+    gWorkBufferLoRes = (void*)gLoBuffer.workBuffer;
+    gGfxSPTaskOutputBufferHiRes = gGfxSPTaskOutputBufferLoRes = &gGfxSPTaskOutputBuffer;
+#else
     gZBufferLoRes = malloc(sizeof(*gZBufferLoRes) + sizeof(*gWorkBufferLoRes) + 64 - 1);
     gZBufferLoRes = (void*)ALIGN64((uintptr_t)gZBufferLoRes);
 
     gWorkBufferLoRes = (void*)((u8*)gZBufferLoRes + sizeof(*gZBufferLoRes));
 
     gGfxSPTaskOutputBufferHiRes = gGfxSPTaskOutputBufferLoRes = malloc(sizeof(*gGfxSPTaskOutputBufferLoRes));
+#endif
 
     gGfxSPTaskOutputBufferEndLoRes = (u8*)gGfxSPTaskOutputBufferLoRes + sizeof(*gGfxSPTaskOutputBufferLoRes);
     gGfxSPTaskOutputBufferEndHiRes = (u8*)gGfxSPTaskOutputBufferHiRes + sizeof(*gGfxSPTaskOutputBufferHiRes);
 
     SysCfb_Init();
+#ifdef RAM_4MB
+    Fault_SetFrameBuffer(gHiBuffer.framebuffer, SCREEN_WIDTH, SCREEN_HEIGHT);
+#else
     Fault_SetFrameBuffer(gWorkBuffer, SCREEN_WIDTH, SCREEN_HEIGHT);
+#endif
     Graph_Init(&gfxCtx);
 
     while (nextOvl) {

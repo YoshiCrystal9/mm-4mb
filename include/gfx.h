@@ -30,14 +30,26 @@ typedef struct GfxMasterList {
 #define GFXPOOL_HEAD_MAGIC 0x1234
 #define GFXPOOL_TAIL_MAGIC 0x5678
 
+#ifdef RAM_4MB
+#define GFXPOOL_POLY_OPA_COUNT 0x1C00
+#define GFXPOOL_POLY_XLU_COUNT 0x800
+#define GFXPOOL_OVERLAY_COUNT 0x300
+#define GFX_SP_OUTPUT_BUFFER_COUNT 0x1000
+#else
+#define GFXPOOL_POLY_OPA_COUNT 0x3380
+#define GFXPOOL_POLY_XLU_COUNT 0x800
+#define GFXPOOL_OVERLAY_COUNT 0x400
+#define GFX_SP_OUTPUT_BUFFER_COUNT 0x3000
+#endif
+
 typedef struct GfxPool {
     /* 0x00000 */ u16 headMagic; // GFXPOOL_HEAD_MAGIC
     /* 0x00008 */ GfxMasterList master;
-    /* 0x00308 */ Gfx polyXluBuffer[0x800];
-    /* 0x04308 */ Gfx overlayBuffer[0x400];
+    /* 0x00308 */ Gfx polyXluBuffer[GFXPOOL_POLY_XLU_COUNT];
+    /* 0x04308 */ Gfx overlayBuffer[GFXPOOL_OVERLAY_COUNT];
     /* 0x06308 */ Gfx workBuffer[0x40];
     /* 0x06508 */ Gfx debugBuffer[0x40];
-    /* 0x06708 */ Gfx polyOpaBuffer[0x3380];
+    /* 0x06708 */ Gfx polyOpaBuffer[GFXPOOL_POLY_OPA_COUNT];
     /* 0x20308 */ u16 tailMagic; // GFXPOOL_TAIL_MAGIC
 } GfxPool; // size = 0x20310
 

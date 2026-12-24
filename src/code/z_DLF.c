@@ -3,6 +3,13 @@
 
 #include "libc64/malloc.h"
 #include "libu64/loadfragment.h"
+#ifdef RAM_4MB
+#include "pager.h"
+
+#define OVL_EXEC_ADDR(overlayEntry) PAGER_K0_TO_EXEC((overlayEntry)->loadedRamAddr)
+#else
+#define OVL_EXEC_ADDR(overlayEntry) ((uintptr_t)(overlayEntry)->loadedRamAddr)
+#endif
 
 void Overlay_LoadGameState(GameStateOverlay* overlayEntry) {
     void* vramStart;
@@ -34,71 +41,66 @@ void Overlay_LoadGameState(GameStateOverlay* overlayEntry) {
 
 #if MM_VERSION >= N64_US
     overlayEntry->unk_14 =
-        (void*)(uintptr_t)((overlayEntry->unk_14 != NULL) ? (void*)((uintptr_t)overlayEntry->unk_14 -
-                                                                    (intptr_t)((uintptr_t)overlayEntry->vramStart -
-                                                                               (uintptr_t)overlayEntry->loadedRamAddr))
-                                                          : NULL);
+        (void*)(uintptr_t)((overlayEntry->unk_14 != NULL)
+                               ? (void*)((uintptr_t)overlayEntry->unk_14 -
+                                         (intptr_t)((uintptr_t)overlayEntry->vramStart - OVL_EXEC_ADDR(overlayEntry)))
+                               : NULL);
 
     overlayEntry->init =
-        (void*)(uintptr_t)((overlayEntry->init != NULL) ? (void*)((uintptr_t)overlayEntry->init -
-                                                                  (intptr_t)((uintptr_t)overlayEntry->vramStart -
-                                                                             (uintptr_t)overlayEntry->loadedRamAddr))
-                                                        : NULL);
+        (void*)(uintptr_t)((overlayEntry->init != NULL)
+                               ? (void*)((uintptr_t)overlayEntry->init -
+                                         (intptr_t)((uintptr_t)overlayEntry->vramStart - OVL_EXEC_ADDR(overlayEntry)))
+                               : NULL);
 
     overlayEntry->destroy =
-        (void*)(uintptr_t)((overlayEntry->destroy != NULL) ? (void*)((uintptr_t)overlayEntry->destroy -
-                                                                     (intptr_t)((uintptr_t)overlayEntry->vramStart -
-                                                                                (uintptr_t)overlayEntry->loadedRamAddr))
-                                                           : NULL);
+        (void*)(uintptr_t)((overlayEntry->destroy != NULL)
+                               ? (void*)((uintptr_t)overlayEntry->destroy -
+                                         (intptr_t)((uintptr_t)overlayEntry->vramStart - OVL_EXEC_ADDR(overlayEntry)))
+                               : NULL);
 
     overlayEntry->unk_20 =
-        (void*)(uintptr_t)((overlayEntry->unk_20 != NULL) ? (void*)((uintptr_t)overlayEntry->unk_20 -
-                                                                    (intptr_t)((uintptr_t)overlayEntry->vramStart -
-                                                                               (uintptr_t)overlayEntry->loadedRamAddr))
-                                                          : NULL);
+        (void*)(uintptr_t)((overlayEntry->unk_20 != NULL)
+                               ? (void*)((uintptr_t)overlayEntry->unk_20 -
+                                         (intptr_t)((uintptr_t)overlayEntry->vramStart - OVL_EXEC_ADDR(overlayEntry)))
+                               : NULL);
 
     overlayEntry->unk_24 =
-        (void*)(uintptr_t)((overlayEntry->unk_24 != NULL) ? (void*)((uintptr_t)overlayEntry->unk_24 -
-                                                                    (intptr_t)((uintptr_t)overlayEntry->vramStart -
-                                                                               (uintptr_t)overlayEntry->loadedRamAddr))
-                                                          : NULL);
+        (void*)(uintptr_t)((overlayEntry->unk_24 != NULL)
+                               ? (void*)((uintptr_t)overlayEntry->unk_24 -
+                                         (intptr_t)((uintptr_t)overlayEntry->vramStart - OVL_EXEC_ADDR(overlayEntry)))
+                               : NULL);
 #else
     if (overlayEntry->unk_14 != NULL) {
-        overlayEntry->unk_14 =
-            (void*)((uintptr_t)overlayEntry->unk_14 -
-                    (intptr_t)((uintptr_t)overlayEntry->vramStart - (uintptr_t)overlayEntry->loadedRamAddr));
+        overlayEntry->unk_14 = (void*)((uintptr_t)overlayEntry->unk_14 -
+                                       (intptr_t)((uintptr_t)overlayEntry->vramStart - OVL_EXEC_ADDR(overlayEntry)));
     } else {
         overlayEntry->unk_14 = NULL;
     }
 
     if (overlayEntry->init != NULL) {
-        overlayEntry->init =
-            (void*)((uintptr_t)overlayEntry->init -
-                    (intptr_t)((uintptr_t)overlayEntry->vramStart - (uintptr_t)overlayEntry->loadedRamAddr));
+        overlayEntry->init = (void*)((uintptr_t)overlayEntry->init -
+                                     (intptr_t)((uintptr_t)overlayEntry->vramStart - OVL_EXEC_ADDR(overlayEntry)));
     } else {
         overlayEntry->init = NULL;
     }
 
     if (overlayEntry->destroy != NULL) {
-        overlayEntry->destroy =
-            (void*)((uintptr_t)overlayEntry->destroy -
-                    (intptr_t)((uintptr_t)overlayEntry->vramStart - (uintptr_t)overlayEntry->loadedRamAddr));
+        overlayEntry->destroy = (void*)((uintptr_t)overlayEntry->destroy -
+                                        (intptr_t)((uintptr_t)overlayEntry->vramStart - OVL_EXEC_ADDR(overlayEntry)));
     } else {
         overlayEntry->destroy = NULL;
     }
 
     if (overlayEntry->unk_20 != NULL) {
-        overlayEntry->unk_20 =
-            (void*)((uintptr_t)overlayEntry->unk_20 -
-                    (intptr_t)((uintptr_t)overlayEntry->vramStart - (uintptr_t)overlayEntry->loadedRamAddr));
+        overlayEntry->unk_20 = (void*)((uintptr_t)overlayEntry->unk_20 -
+                                       (intptr_t)((uintptr_t)overlayEntry->vramStart - OVL_EXEC_ADDR(overlayEntry)));
     } else {
         overlayEntry->unk_20 = NULL;
     }
 
     if (overlayEntry->unk_24 != NULL) {
-        overlayEntry->unk_24 =
-            (void*)((uintptr_t)overlayEntry->unk_24 -
-                    (intptr_t)((uintptr_t)overlayEntry->vramStart - (uintptr_t)overlayEntry->loadedRamAddr));
+        overlayEntry->unk_24 = (void*)((uintptr_t)overlayEntry->unk_24 -
+                                       (intptr_t)((uintptr_t)overlayEntry->vramStart - OVL_EXEC_ADDR(overlayEntry)));
     } else {
         overlayEntry->unk_24 = NULL;
     }
@@ -117,37 +119,37 @@ void Overlay_FreeGameState(GameStateOverlay* overlayEntry) {
             overlayEntry->unk_14 = (void*)(uintptr_t)((overlayEntry->unk_14 != NULL)
                                                           ? (void*)((uintptr_t)overlayEntry->unk_14 +
                                                                     (intptr_t)((uintptr_t)overlayEntry->vramStart -
-                                                                               (uintptr_t)overlayEntry->loadedRamAddr))
+                                                                               OVL_EXEC_ADDR(overlayEntry)))
                                                           : NULL);
 
             overlayEntry->init = (void*)(uintptr_t)((overlayEntry->init != NULL)
                                                         ? (void*)((uintptr_t)overlayEntry->init +
                                                                   (intptr_t)((uintptr_t)overlayEntry->vramStart -
-                                                                             (uintptr_t)overlayEntry->loadedRamAddr))
+                                                                             OVL_EXEC_ADDR(overlayEntry)))
                                                         : NULL);
 
             overlayEntry->destroy = (void*)(uintptr_t)((overlayEntry->destroy != NULL)
                                                            ? (void*)((uintptr_t)overlayEntry->destroy +
                                                                      (intptr_t)((uintptr_t)overlayEntry->vramStart -
-                                                                                (uintptr_t)overlayEntry->loadedRamAddr))
+                                                                                OVL_EXEC_ADDR(overlayEntry)))
                                                            : NULL);
 
             overlayEntry->unk_20 = (void*)(uintptr_t)((overlayEntry->unk_20 != NULL)
                                                           ? (void*)((uintptr_t)overlayEntry->unk_20 +
                                                                     (intptr_t)((uintptr_t)overlayEntry->vramStart -
-                                                                               (uintptr_t)overlayEntry->loadedRamAddr))
+                                                                               OVL_EXEC_ADDR(overlayEntry)))
                                                           : NULL);
 
             overlayEntry->unk_24 = (void*)(uintptr_t)((overlayEntry->unk_24 != NULL)
                                                           ? (void*)((uintptr_t)overlayEntry->unk_24 +
                                                                     (intptr_t)((uintptr_t)overlayEntry->vramStart -
-                                                                               (uintptr_t)overlayEntry->loadedRamAddr))
+                                                                               OVL_EXEC_ADDR(overlayEntry)))
                                                           : NULL);
 #else
             if (overlayEntry->unk_14 != NULL) {
                 overlayEntry->unk_14 =
                     (void*)((uintptr_t)overlayEntry->unk_14 +
-                            (intptr_t)((uintptr_t)overlayEntry->vramStart - (uintptr_t)overlayEntry->loadedRamAddr));
+                            (intptr_t)((uintptr_t)overlayEntry->vramStart - OVL_EXEC_ADDR(overlayEntry)));
             } else {
                 overlayEntry->unk_14 = NULL;
             }
@@ -155,7 +157,7 @@ void Overlay_FreeGameState(GameStateOverlay* overlayEntry) {
             if (overlayEntry->init != NULL) {
                 overlayEntry->init =
                     (void*)((uintptr_t)overlayEntry->init +
-                            (intptr_t)((uintptr_t)overlayEntry->vramStart - (uintptr_t)overlayEntry->loadedRamAddr));
+                            (intptr_t)((uintptr_t)overlayEntry->vramStart - OVL_EXEC_ADDR(overlayEntry)));
             } else {
                 overlayEntry->init = NULL;
             }
@@ -163,7 +165,7 @@ void Overlay_FreeGameState(GameStateOverlay* overlayEntry) {
             if (overlayEntry->destroy != NULL) {
                 overlayEntry->destroy =
                     (void*)((uintptr_t)overlayEntry->destroy +
-                            (intptr_t)((uintptr_t)overlayEntry->vramStart - (uintptr_t)overlayEntry->loadedRamAddr));
+                            (intptr_t)((uintptr_t)overlayEntry->vramStart - OVL_EXEC_ADDR(overlayEntry)));
             } else {
                 overlayEntry->destroy = NULL;
             }
@@ -171,7 +173,7 @@ void Overlay_FreeGameState(GameStateOverlay* overlayEntry) {
             if (overlayEntry->unk_20 != NULL) {
                 overlayEntry->unk_20 =
                     (void*)((uintptr_t)overlayEntry->unk_20 +
-                            (intptr_t)((uintptr_t)overlayEntry->vramStart - (uintptr_t)overlayEntry->loadedRamAddr));
+                            (intptr_t)((uintptr_t)overlayEntry->vramStart - OVL_EXEC_ADDR(overlayEntry)));
             } else {
                 overlayEntry->unk_20 = NULL;
             }
@@ -179,7 +181,7 @@ void Overlay_FreeGameState(GameStateOverlay* overlayEntry) {
             if (overlayEntry->unk_24 != NULL) {
                 overlayEntry->unk_24 =
                     (void*)((uintptr_t)overlayEntry->unk_24 +
-                            (intptr_t)((uintptr_t)overlayEntry->vramStart - (uintptr_t)overlayEntry->loadedRamAddr));
+                            (intptr_t)((uintptr_t)overlayEntry->vramStart - OVL_EXEC_ADDR(overlayEntry)));
             } else {
                 overlayEntry->unk_24 = NULL;
             }

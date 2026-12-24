@@ -42,6 +42,13 @@ struct PadMgr gPadMgr;
 #include "libu64/system_heap.h"
 #include "z64nmi_buff.h"
 #include "z64thread.h"
+#ifdef RAM_4MB
+#include "viconfig.h"
+#endif
+
+#ifdef RAM_4MB
+extern u8 _pagedOverlayAreaEnd[];
+#endif
 
 s32 gScreenWidth = SCREEN_WIDTH;
 s32 gScreenHeight = SCREEN_HEIGHT;
@@ -62,8 +69,15 @@ void Main(void* arg) {
     Fault_Init();
     Check_RegionIsSupported();
     Check_ExpansionPak();
+#ifdef RAM_4MB
+    ViConfig_DetectClock();
+#endif
 
+#ifdef RAM_4MB
+    sysHeap = ALIGN16((uintptr_t)_pagedOverlayAreaEnd);
+#else
     sysHeap = (uintptr_t)SEGMENT_END(buffers);
+#endif
     fb = FRAMEBUFFERS_START_ADDR;
     gSystemHeapSize = fb - sysHeap;
     PRINTF(T("システムヒープ初期化 %08x-%08x %08x\n", "System heap initialization %08x-%08x %08x\n"), systemHeapStart,

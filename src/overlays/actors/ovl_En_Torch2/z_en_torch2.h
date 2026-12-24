@@ -11,6 +11,9 @@ typedef struct EnTorch2 {
     /* 0x190 */ u8 state;
     /* 0x191 */ u8 framesUntilNextState;
     /* 0x192 */ s16 alpha;
+#ifdef RAM_4MB
+    void* shellSegment;
+#endif
 } EnTorch2; // size = 0x194
 
 typedef enum {

@@ -7,6 +7,11 @@
 #include "z_en_torch2.h"
 #include "assets/objects/gameplay_keep/gameplay_keep.h"
 
+#ifdef RAM_4MB
+#include "scheduler.h"
+#include "zelda_arena.h"
+#endif
+
 #define FLAGS (ACTOR_FLAG_UPDATE_CULLING_DISABLED)
 
 void EnTorch2_Init(Actor* thisx, PlayState* play);
@@ -59,8 +64,29 @@ static Gfx* sShellDLists[] = {
     gElegyShellHumanDL, gElegyShellGoronDL, gElegyShellZoraDL, gElegyShellDekuDL, gElegyShellHumanDL,
 };
 
+#ifdef RAM_4MB
+DECLARE_ROM_SEGMENT(gameplay_keep_elegy_human)
+DECLARE_ROM_SEGMENT(gameplay_keep_elegy_goron)
+DECLARE_ROM_SEGMENT(gameplay_keep_elegy_zora)
+DECLARE_ROM_SEGMENT(gameplay_keep_elegy_deku)
+
+// Not part of gameplay_keep in this build
+static RomFile sShellFiles[] = {
+    ROM_FILE(gameplay_keep_elegy_human), ROM_FILE(gameplay_keep_elegy_goron), ROM_FILE(gameplay_keep_elegy_zora),
+    ROM_FILE(gameplay_keep_elegy_deku),  ROM_FILE(gameplay_keep_elegy_human),
+};
+#endif
+
 void EnTorch2_Init(Actor* thisx, PlayState* play) {
     EnTorch2* this = (EnTorch2*)thisx;
+#ifdef RAM_4MB
+    RomFile* file = &sShellFiles[this->actor.params];
+
+    this->shellSegment = ZeldaArena_Malloc(file->vromEnd - file->vromStart);
+    if (this->shellSegment != NULL) {
+        DmaMgr_RequestSync(this->shellSegment, file->vromStart, file->vromEnd - file->vromStart);
+    }
+#endif
 
     Actor_ProcessInitChain(&this->actor, sInitChain);
     Collider_InitAndSetCylinder(play, &this->collider, &this->actor, &sCylinderInit);
@@ -81,6 +107,13 @@ void EnTorch2_Destroy(Actor* thisx, PlayState* play) {
     Play_SetRespawnData(play, this->actor.params + RESPAWN_MODE_GORON - 1, 0xFF, 0,
                         PLAYER_PARAMS(0xFF, PLAYER_START_MODE_B), &this->actor.world.pos, this->actor.shape.rot.y);
     play->actorCtx.elegyShells[this->actor.params] = NULL;
+
+#ifdef RAM_4MB
+    if (this->shellSegment != NULL) {
+        Sched_FlushTaskQueue();
+        ZeldaArena_Free(this->shellSegment);
+    }
+#endif
 }
 
 void EnTorch2_Update(Actor* thisx, PlayState* play) {
@@ -157,7 +190,18 @@ void EnTorch2_Draw(Actor* thisx, PlayState* play2) {
     EnTorch2* this = (EnTorch2*)thisx;
     Gfx* gfx = sShellDLists[this->actor.params];
 
+#ifdef RAM_4MB
+    if (this->shellSegment == NULL) {
+        return;
+    }
+#endif
+
     OPEN_DISPS(play->state.gfxCtx);
+
+#ifdef RAM_4MB
+    gSPSegment(POLY_OPA_DISP++, 0x06, this->shellSegment);
+    gSPSegment(POLY_XLU_DISP++, 0x06, this->shellSegment);
+#endif
 
     if (this->alpha == 255) {
         Scene_SetRenderModeXlu(play, 0, 0x01);

@@ -1,4 +1,9 @@
 #include "global.h"
+#ifdef RAM_4MB
+#include "scheduler.h"
+#include "zelda_arena.h"
+#include "libu64/debug.h"
+#endif
 
 /**
  * Spawn an object file of a specified ID that will persist through room changes.
@@ -21,6 +26,16 @@ s32 Object_SpawnPersistent(ObjectContext* objectCtx, s16 id) {
     //! FAKE:
     if (1) {}
 
+#ifdef RAM_4MB
+    // Epona is spawned after the object space was allocated
+    if (((uintptr_t)objectCtx->slots[objectCtx->numEntries].segment + size) > (uintptr_t)objectCtx->spaceEnd) {
+        objectCtx->slots[objectCtx->numEntries].segment = ZeldaArena_MallocR(size);
+        if (objectCtx->slots[objectCtx->numEntries].segment == NULL) {
+            _dbg_hungup("../z_scene.c", __LINE__);
+        }
+    }
+#endif
+
     if (size != 0) {
         DmaMgr_RequestSync(objectCtx->slots[objectCtx->numEntries].segment, gObjectTable[id].vromStart, size);
     }
@@ -36,12 +51,115 @@ s32 Object_SpawnPersistent(ObjectContext* objectCtx, s16 id) {
     return objectCtx->numEntries - 1;
 }
 
+#ifdef RAM_4MB
+// Only persistent objects are in the object space. Objects of a room are loaded to the Zelda arena when they are used
+
+// Used by the pause menu and the Bombers' Notebook
+#define TEMPORARY_SPACE_SIZE_MIN (SEGMENT_ROM_SIZE(icon_item_static_syms) + 0x40)
+
+#define OBJECT_SIZE(id) ALIGN16(gObjectTable[id].vromEnd - gObjectTable[id].vromStart)
+
+SceneCmd* Scene_GetCurrentCommands(PlayState* play) {
+    SceneCmd* cmd = play->sceneSegment;
+
+    if ((cmd->base.code == SCENE_CMD_ID_ALTERNATE_HEADER_LIST) && (gSaveContext.sceneLayer != 0)) {
+        SceneCmd* altHeader =
+            ((SceneCmd**)Lib_SegmentedToVirtual(cmd->altHeaders.segment))[gSaveContext.sceneLayer - 1];
+
+        if (altHeader != NULL) {
+            return Lib_SegmentedToVirtual(altHeader);
+        }
+    }
+    return cmd;
+}
+
+size_t Scene_GetRoomSpaceSize(PlayState* play) {
+    SceneCmd* cmd;
+    RomFile* rooms = NULL;
+    s32 numRooms = 0;
+    size_t size = 0;
+    s32 i;
+
+    for (cmd = Scene_GetCurrentCommands(play); cmd->base.code != SCENE_CMD_ID_END; cmd++) {
+        if (cmd->base.code == SCENE_CMD_ID_ROOM_LIST) {
+            numRooms = cmd->roomList.num;
+            rooms = Lib_SegmentedToVirtual(cmd->roomList.segment);
+        }
+    }
+    for (i = 0; i < numRooms; i++) {
+        size = MAX(size, rooms[i].vromEnd - rooms[i].vromStart);
+    }
+
+    for (cmd = Scene_GetCurrentCommands(play); cmd->base.code != SCENE_CMD_ID_END; cmd++) {
+        if (cmd->base.code == SCENE_CMD_ID_TRANSI_ACTOR_LIST) {
+            TransitionActorEntry* entry = Lib_SegmentedToVirtual(cmd->transitionActorList.segment);
+
+            for (i = 0; i < cmd->transitionActorList.num; i++, entry++) {
+                s32 front = entry->sides[0].room;
+                s32 back = entry->sides[1].room;
+                size_t frontSize = (front < 0) ? 0 : rooms[front].vromEnd - rooms[front].vromStart;
+                size_t backSize = ((back < 0) || (back == front)) ? 0 : rooms[back].vromEnd - rooms[back].vromStart;
+
+                size = MAX(size, frontSize + backSize);
+            }
+        }
+    }
+    return size;
+}
+
+size_t Object_GetPersistentSize(PlayState* play) {
+    SceneCmd* cmd;
+    size_t playerSize = OBJECT_SIZE(OBJECT_STK);
+    size_t size = OBJECT_SIZE(GAMEPLAY_KEEP);
+    s32 i;
+
+    for (i = 0; i < PLAYER_FORM_MAX; i++) {
+        playerSize = MAX(playerSize, OBJECT_SIZE(gPlayerFormObjectIds[i]));
+    }
+    size += playerSize;
+
+    for (cmd = Scene_GetCurrentCommands(play); cmd->base.code != SCENE_CMD_ID_END; cmd++) {
+        if ((cmd->base.code == SCENE_CMD_ID_SPECIAL_FILES) && (cmd->specialFiles.subKeepId != OBJECT_INVALID)) {
+            size += OBJECT_SIZE(cmd->specialFiles.subKeepId);
+        }
+    }
+
+    return size;
+}
+
+s32 Object_Allocate(ObjectEntry* entry) {
+    s32 id = ABS_ALT(entry->id);
+
+    if ((entry->segment == NULL) && (id != OBJECT_INVALID) && (OBJECT_SIZE(id) != 0)) {
+        entry->segment = ZeldaArena_MallocR(OBJECT_SIZE(id));
+        if (entry->segment == NULL) {
+            return false;
+        }
+        DmaMgr_RequestSync(entry->segment, gObjectTable[id].vromStart,
+                           gObjectTable[id].vromEnd - gObjectTable[id].vromStart);
+    }
+    return true;
+}
+
+void Object_Free(ObjectContext* objectCtx, s32 slot) {
+    ObjectEntry* entry = &objectCtx->slots[slot];
+
+    if ((slot >= objectCtx->numPersistentEntries) && (entry->segment != NULL)) {
+        ZeldaArena_Free(entry->segment);
+        entry->segment = NULL;
+    }
+}
+#endif
+
 void Object_InitContext(GameState* gameState, ObjectContext* objectCtx) {
     PlayState* play = (PlayState*)gameState;
     s32 pad;
     u32 spaceSize;
     s32 i;
 
+#ifdef RAM_4MB
+    spaceSize = Object_GetPersistentSize(play);
+#else
     if (play->sceneId == SCENE_CLOCKTOWER || play->sceneId == SCENE_TOWN || play->sceneId == SCENE_BACKTOWN ||
         play->sceneId == SCENE_ICHIBA) {
         spaceSize = 1530 * 1024;
@@ -52,6 +170,7 @@ void Object_InitContext(GameState* gameState, ObjectContext* objectCtx) {
     } else {
         spaceSize = 1380 * 1024;
     }
+#endif
 
     objectCtx->numEntries = 0;
     objectCtx->numPersistentEntries = 0;
@@ -62,7 +181,17 @@ void Object_InitContext(GameState* gameState, ObjectContext* objectCtx) {
     for (i = 0; i < ARRAY_COUNT(objectCtx->slots); i++) { objectCtx->slots[i].id = OBJECT_INVALID; }
     // clang-format on
 
+#ifdef RAM_4MB
+    objectCtx->roomSpaceSize = ALIGN16(Scene_GetRoomSpaceSize(play) + 0x20);
+    if ((objectCtx->roomSpaceSize + spaceSize) < TEMPORARY_SPACE_SIZE_MIN) {
+        objectCtx->roomSpaceSize = TEMPORARY_SPACE_SIZE_MIN - spaceSize;
+    }
+    objectCtx->roomSpaceStart = THA_AllocTailAlign16(&gameState->tha, objectCtx->roomSpaceSize + spaceSize);
+    objectCtx->spaceStart = objectCtx->slots[0].segment =
+        (void*)((uintptr_t)objectCtx->roomSpaceStart + objectCtx->roomSpaceSize);
+#else
     objectCtx->spaceStart = objectCtx->slots[0].segment = THA_AllocTailAlign16(&gameState->tha, spaceSize);
+#endif
     objectCtx->spaceEnd = (void*)((u32)objectCtx->spaceStart + spaceSize);
     objectCtx->mainKeepSlot = Object_SpawnPersistent(objectCtx, GAMEPLAY_KEEP);
 
@@ -86,6 +215,15 @@ void Object_UpdateEntries(ObjectContext* objectCtx) {
                 if (size == 0) {
                     entry->id = OBJECT_INVALID;
                 } else {
+#ifdef RAM_4MB
+                    // Actors rely on the objects of a room being available exactly one frame after they were spawned.
+                    // The data itself is loaded by Object_Allocate.
+                    entry->dmaReq.vromAddr = objectFile->vromStart;
+                }
+            } else {
+                entry->id = id;
+            }
+#else
                     osCreateMesgQueue(&entry->loadQueue, &entry->loadMsg, 1);
                     DmaMgr_RequestAsync(&entry->dmaReq, entry->segment, objectFile->vromStart, size, 0,
                                         &entry->loadQueue, NULL);
@@ -93,6 +231,7 @@ void Object_UpdateEntries(ObjectContext* objectCtx) {
             } else if (osRecvMesg(&entry->loadQueue, NULL, OS_MESG_NOBLOCK) == 0) {
                 entry->id = id;
             }
+#endif
         }
 
         entry++;
@@ -104,6 +243,11 @@ s32 Object_GetSlot(ObjectContext* objectCtx, s16 objectId) {
 
     for (i = 0; i < objectCtx->numEntries; i++) {
         if (ABS_ALT(objectCtx->slots[i].id) == objectId) {
+#ifdef RAM_4MB
+            if (!Object_Allocate(&objectCtx->slots[i])) {
+                return OBJECT_SLOT_NONE;
+            }
+#endif
             return i;
         }
     }
@@ -132,8 +276,23 @@ void Object_LoadAll(ObjectContext* objectCtx) {
             continue;
         }
 
+#ifdef RAM_4MB
+        if (i >= objectCtx->numPersistentEntries) {
+            break;
+        }
+#endif
+
         DmaMgr_RequestSync(objectCtx->slots[i].segment, gObjectTable[id].vromStart, vromSize);
     }
+
+#ifdef RAM_4MB
+    {
+        PlayState* play = (PlayState*)((uintptr_t)objectCtx - offsetof(PlayState, objectCtx));
+
+        Room_LoadAll(play, &play->roomCtx);
+        Skybox_LoadTextures(&play->skyboxCtx, play->envCtx.skybox1Index, play->envCtx.skybox2Index);
+    }
+#endif
 }
 
 void* func_8012F73C(ObjectContext* objectCtx, s32 slot, s16 id) {
@@ -278,7 +437,15 @@ void Scene_CommandObjectList(PlayState* play, SceneCmd* cmd) {
         if (entry->id != *objectEntry) {
             invalidatedEntry = &play->objectCtx.slots[i];
 
+#ifdef RAM_4MB
+            // Wait for the RCP before the objects are freed
+            Sched_FlushTaskQueue();
+#endif
+
             for (j = i; j < play->objectCtx.numEntries; j++) {
+#ifdef RAM_4MB
+                Object_Free(&play->objectCtx, j);
+#endif
                 invalidatedEntry->id = OBJECT_INVALID;
                 invalidatedEntry++;
             }
@@ -296,11 +463,16 @@ void Scene_CommandObjectList(PlayState* play, SceneCmd* cmd) {
     }
 
     while (k < cmd->objectList.num) {
+#ifdef RAM_4MB
+        play->objectCtx.slots[i].segment = NULL;
+        func_8012F73C(&play->objectCtx, i, *objectEntry);
+#else
         nextPtr = func_8012F73C(&play->objectCtx, i, *objectEntry);
 
         if (i < ARRAY_COUNT(play->objectCtx.slots) - 1) {
             firstObject[i + 1].segment = nextPtr;
         }
+#endif
 
         i++;
         k++;

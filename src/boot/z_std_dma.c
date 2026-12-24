@@ -117,6 +117,12 @@ s32 DmaMgr_AudioDmaHandler(OSPiHandle* pihandle, OSIoMesg* mb, s32 direction) {
     return ret;
 }
 
+#ifdef RAM_4MB
+// Only uncompressed ROMs are supported, so VROM and ROM addresses are the same
+s32 DmaMgr_TranslateVromToRom(uintptr_t vrom) {
+    return vrom;
+}
+#else
 DmaEntry* DmaMgr_FindDmaEntry(uintptr_t vrom) {
     DmaEntry* entry;
 
@@ -156,6 +162,7 @@ s32 DmaMgr_FindDmaIndex(uintptr_t vrom) {
 
     return -1;
 }
+#endif
 
 const char* func_800809F4(uintptr_t vrom) {
     return "??";
@@ -165,6 +172,9 @@ void DmaMgr_ProcessRequest(DmaRequest* req) {
     uintptr_t vrom = req->vromAddr;
     void* ram = req->dramAddr;
     size_t size = req->size;
+#ifdef RAM_4MB
+    DmaMgr_DmaRomToRam(vrom, ram, size);
+#else
     uintptr_t romStart;
     size_t romSize;
     DmaEntry* entry;
@@ -222,6 +232,7 @@ void DmaMgr_ProcessRequest(DmaRequest* req) {
         Fault_AddHungupAndCrash("../z_std_dma.c", 555);
 #endif
     }
+#endif
 }
 
 void DmaMgr_ThreadEntry(void* arg) {
@@ -310,6 +321,7 @@ s32 DmaMgr_RequestSync(void* ram, uintptr_t vrom, size_t size) {
 }
 
 void DmaMgr_Init(void) {
+#ifndef RAM_4MB
     DmaMgr_DmaRomToRam(SEGMENT_ROM_START(dmadata), gDmaDataTable, SEGMENT_ROM_SIZE(dmadata));
 
     {
@@ -323,6 +335,7 @@ void DmaMgr_Init(void) {
 
         sNumDmaEntries = index;
     }
+#endif
 
     osCreateMesgQueue(&sDmaMgrMsgQueue, sDmaMgrMsgBuf, ARRAY_COUNT(sDmaMgrMsgBuf));
     StackCheck_Init(&sDmaMgrStackInfo, sDmaMgrStack, STACK_TOP(sDmaMgrStack), 0, 0x100, "dmamgr");

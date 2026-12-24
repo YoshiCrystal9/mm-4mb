@@ -25,6 +25,10 @@ typedef struct {
     /* 0x00A */ u8 mainKeepSlot; // "gameplay_keep" slot
     /* 0x00B */ u8 subKeepSlot; // "gameplay_field_keep" or "gameplay_dangeon_keep" slot
     /* 0x00C */ ObjectEntry slots[35];
+#ifdef RAM_4MB
+    void* roomSpaceStart;
+    size_t roomSpaceSize;
+#endif
 } ObjectContext; // size = 0x958
 
 #define DEFINE_OBJECT(_name, enumValue) enumValue,

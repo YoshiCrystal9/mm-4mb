@@ -1156,6 +1156,10 @@ void BombersNotebook_Update(PlayState* play, BombersNotebook* this, Input* input
     this->scheduleSegmentStart = SEGMENT_ROM_START(schedule_static);
     this->scheduleSegmentSize = SEGMENT_ROM_SIZE(schedule_static);
 
+#ifdef RAM_4MB
+    this->scheduleDmaSegment = (u8*)NOTEBOOK_FRAMEBUFFER(play) + HIRES_BUFFER_WIDTH * HIRES_BUFFER_HEIGHT * sizeof(u16);
+    this->scheduleSegment = (void*)ALIGN16((uintptr_t)this->scheduleDmaSegment + this->scheduleDmaSegmentSize);
+#else
     if (this->scheduleDmaSegment == NULL) {
         this->scheduleDmaSegment = ZeldaArena_Malloc(this->scheduleDmaSegmentSize);
     }
@@ -1163,6 +1167,7 @@ void BombersNotebook_Update(PlayState* play, BombersNotebook* this, Input* input
     if (this->scheduleSegment == NULL) {
         this->scheduleSegment = ZeldaArena_Malloc(this->scheduleSegmentSize);
     }
+#endif
 
     BombersNotebook_LoadFiles(this, OS_MESG_NOBLOCK);
 
@@ -1343,9 +1348,11 @@ void BombersNotebook_Destroy(BombersNotebook* this) {
     if (this->loadState == BOMBERS_NOTEBOOK_LOAD_STATE_STARTED) {
         BombersNotebook_LoadFiles(this, OS_MESG_BLOCK);
     }
+#ifndef RAM_4MB
     if (this->scheduleDmaSegment != NULL) {
         ZeldaArena_Free(this->scheduleDmaSegment);
         this->scheduleDmaSegment = NULL;
     }
+#endif
     //! @bug: Does not free malloc'd memory for schedule segment
 }

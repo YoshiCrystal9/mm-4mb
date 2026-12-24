@@ -105,7 +105,11 @@ void Check_DrawRegionLockErrorMessage(void) {
  */
 void Check_ExpansionPak(void) {
     // Expansion pak installed
+#ifdef RAM_4MB
+    if (osMemSize >= 0x400000) {
+#else
     if (osMemSize >= 0x800000) {
+#endif
         PRINTF(T("メモリサイズチェック OK\n", "Memory size check OK\n"));
         return;
     }

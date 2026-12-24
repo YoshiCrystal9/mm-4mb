@@ -5,5 +5,8 @@
 
 void ViConfig_UpdateVi(u32 black);
 void ViConfig_UpdateBlack(void);
+#ifdef RAM_4MB
+void ViConfig_DetectClock(void);
+#endif
 
 #endif

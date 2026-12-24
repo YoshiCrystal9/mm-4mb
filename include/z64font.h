@@ -11,6 +11,12 @@ struct PlayState;
 //! TODO: Make this use `sizeof(AnyFontTextureSymbol)`
 #define FONT_CHAR_TEX_SIZE ((16 * 16) / 2) // 16x16 I4 texture
 
+#ifdef RAM_4MB
+#define FONT_BUF_CHAR_COUNT 96
+#else
+#define FONT_BUF_CHAR_COUNT 320
+#endif
+
 // Font textures are loaded into here
 typedef struct Font {
     /* 0x00000 */ union {
@@ -22,7 +28,7 @@ typedef struct Font {
         u64 force_structure_alignment_icon;
     };
     /* 0x07880 */ union {
-        u8 fontBuf[FONT_CHAR_TEX_SIZE * 320];
+        u8 fontBuf[FONT_CHAR_TEX_SIZE * FONT_BUF_CHAR_COUNT];
         u64 force_structure_alignment_font;
     };
     /* 0x11880 */ union {

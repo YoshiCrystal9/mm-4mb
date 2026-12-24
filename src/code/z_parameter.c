@@ -2429,6 +2429,9 @@ void Interface_UpdateButtonsPart1(PlayState* play) {
                 Interface_SetHudVisibility(HUD_VISIBILITY_A_B);
                 sPictoState = PICTO_BOX_STATE_LENS;
             } else {
+#ifdef RAM_4MB
+                SysCfb_HoldWorkBuffer();
+#endif
                 Play_DecompressI5ToI8((u8*)((void)0, gSaveContext.pictoPhotoI5),
                                       (play->pictoPhotoI8 != NULL) ? play->pictoPhotoI8 : gWorkBuffer,
                                       PICTO_PHOTO_WIDTH * PICTO_PHOTO_HEIGHT);

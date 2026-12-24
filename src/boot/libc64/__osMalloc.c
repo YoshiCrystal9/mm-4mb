@@ -10,6 +10,14 @@
 #define FILL_FREEBLOCK (1 << 1)
 #define CHECK_FREE_BLOCK (1 << 2)
 
+#ifdef RAM_4MB
+#include "macros.h"
+#include "pager.h"
+#define RECLAIM_MEMORY(start, size) Pager_ReclaimMemory((void*)(start), (void*)((uintptr_t)(start) + (size)))
+#else
+#define RECLAIM_MEMORY(start, size) (void)0
+#endif
+
 #define NODE_MAGIC (0x7373)
 
 #define BLOCK_UNINIT_MAGIC (0xAB)
@@ -293,6 +301,7 @@ void* __osMalloc(Arena* arena, size_t size) {
 
             // If the block is larger than the requested size, then split it and just use the required size of the
             // current block.
+            RECLAIM_MEMORY((uintptr_t)iter + sizeof(ArenaNode), MIN(blockSize, iter->size) + sizeof(ArenaNode));
             if (blockSize < iter->size) {
                 ArenaNode* next;
 
@@ -363,6 +372,8 @@ void* __osMallocR(Arena* arena, size_t size) {
 
             // If the block is larger than the requested size, then split it and just use the required size of the
             // current block.
+            RECLAIM_MEMORY((uintptr_t)iter + sizeof(ArenaNode) + iter->size - MIN(blockSize, iter->size),
+                           MIN(blockSize, iter->size));
             if (blockSize < iter->size) {
                 ArenaNode* next;
 
@@ -597,6 +608,7 @@ void* __osRealloc(Arena* arena, void* ptr, size_t newSize) {
                 (next->size >= diff)) {
                 ArenaNode* next2 = next->next;
 
+                RECLAIM_MEMORY(next, diff + 2 * sizeof(ArenaNode));
                 next->size = next->size - diff;
                 if (next2 != NULL) {
                     // Update the previous element of the linked list

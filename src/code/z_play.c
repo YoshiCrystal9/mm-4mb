@@ -46,6 +46,47 @@ typedef enum {
     /* 2 */ MOTION_BLUR_PROCESS
 } MotionBlurStatus;
 
+#ifdef RAM_4MB
+#define SCRATCH_BUFFER_KEEP_FRAMES 6
+
+void* sScratchBuffer;
+s32 sScratchBufferTimer;
+
+// Returns the work buffer, unless it is in use for motion blur
+void* Play_GetScratchBuffer(void) {
+    if (sMotionBlurStatus == MOTION_BLUR_PROCESS) {
+        if (sScratchBuffer == NULL) {
+            sScratchBuffer = ZeldaArena_Malloc(sizeof(gLoBuffer.workBuffer) + 64);
+        }
+        if (sScratchBuffer != NULL) {
+            sScratchBufferTimer = SCRATCH_BUFFER_KEEP_FRAMES;
+            return (void*)ALIGN64((uintptr_t)sScratchBuffer);
+        }
+        sMotionBlurStatus = MOTION_BLUR_SETUP;
+    }
+    SysCfb_HoldWorkBuffer();
+    return gWorkBuffer;
+}
+
+void Play_LendFreeMemory(PlayState* this) {
+    if ((sScratchBuffer != NULL) && (--sScratchBufferTimer <= 0)) {
+        ZeldaArena_Free(sScratchBuffer);
+        sScratchBuffer = NULL;
+    }
+
+    if ((sMotionBlurStatus != MOTION_BLUR_OFF) || IS_PAUSED(&this->pauseCtx) ||
+        (this->gameOverCtx.state != GAMEOVER_INACTIVE) || (R_PAUSE_BG_PRERENDER_STATE != PAUSE_BG_PRERENDER_OFF) ||
+        (R_PICTO_PHOTO_STATE != PICTO_PHOTO_STATE_OFF) || (this->actorCtx.flags & ACTORCTX_FLAG_PICTO_BOX_ON) ||
+        sBombersNotebookOpen) {
+        SysCfb_HoldWorkBuffer();
+    } else {
+        SysCfb_LendWorkBuffer();
+    }
+
+    ZeldaArena_LendFreeMemory();
+}
+#endif
+
 void Play_DrawMotionBlur(PlayState* this) {
     GraphicsContext* gfxCtx = this->state.gfxCtx;
     s32 alpha;
@@ -68,6 +109,16 @@ void Play_DrawMotionBlur(PlayState* this) {
         alpha = 0;
         sMotionBlurStatus = MOTION_BLUR_OFF;
     }
+
+#ifdef RAM_4MB
+    if (sMotionBlurStatus != MOTION_BLUR_OFF) {
+        if ((this->actorCtx.flags & ACTORCTX_FLAG_PICTO_BOX_ON) && this->haltAllActors) {
+            sMotionBlurStatus = MOTION_BLUR_SETUP;
+            return;
+        }
+        SysCfb_HoldWorkBuffer();
+    }
+#endif
 
     if (sMotionBlurStatus != MOTION_BLUR_OFF) {
         OPEN_DISPS(gfxCtx);
@@ -241,14 +292,23 @@ void Play_DisableMotionBlurPriority(void) {
     R_MOTION_BLUR_PRIORITY_ENABLED = false;
 }
 
+#ifdef RAM_4MB
+#define PICTO_PHOTO_BUFFER gLoBuffer.pictoPhotoI8
+#else
+#define PICTO_PHOTO_BUFFER gHiBuffer.pictoPhotoI8
+#endif
+
 // Will take the photograph, but doesn't compress and save it
 void Play_TriggerPictoPhoto(void) {
     R_PICTO_PHOTO_STATE = PICTO_PHOTO_STATE_SETUP;
 }
 
 void Play_TakePictoPhoto(PreRender* prerender) {
+#ifdef RAM_4MB
+    SysCfb_HoldWorkBuffer();
+#endif
     PreRender_ApplyFilters(prerender);
-    Play_ConvertRgba16ToIntensityImage(gHiBuffer.pictoPhotoI8, prerender->fbufSave, SCREEN_WIDTH, PICTO_PHOTO_TOPLEFT_X,
+    Play_ConvertRgba16ToIntensityImage(PICTO_PHOTO_BUFFER, prerender->fbufSave, SCREEN_WIDTH, PICTO_PHOTO_TOPLEFT_X,
                                        PICTO_PHOTO_TOPLEFT_Y, (PICTO_PHOTO_TOPLEFT_X + PICTO_PHOTO_WIDTH) - 1,
                                        (PICTO_PHOTO_TOPLEFT_Y + PICTO_PHOTO_HEIGHT) - 1, 8);
 }
@@ -1062,7 +1122,13 @@ void Play_UpdateMain(PlayState* this) {
 
 void Play_Update(PlayState* this) {
     if (!sBombersNotebookOpen) {
+#ifdef RAM_4MB
+        if (this->pauseCtx.bombersNotebookOpen &&
+            (this->pauseBgPreRender.filterState != PRERENDER_FILTER_STATE_PROCESS)) {
+            Sched_FlushTaskQueue();
+#else
         if (this->pauseCtx.bombersNotebookOpen) {
+#endif
             sBombersNotebookOpen = true;
             sBombersNotebook.loadState = BOMBERS_NOTEBOOK_LOAD_STATE_NONE;
         }
@@ -1118,7 +1184,11 @@ void Play_PostWorldDraw(PlayState* this) {
         gfx = Gfx_Open(gfxHead);
         gSPDisplayList(OVERLAY_DISP++, gfx);
 
+#ifdef RAM_4MB
+        VisFbuf_Draw(sPlayVisFbufInstance, &gfx, Play_GetScratchBuffer());
+#else
         VisFbuf_Draw(sPlayVisFbufInstance, &gfx, this->unk_18E60);
+#endif
 
         gSPEndDisplayList(gfx++);
         Gfx_Close(gfxHead, gfx);
@@ -1403,6 +1473,15 @@ void Play_DrawMain(PlayState* this) {
                     this->pauseBgPreRender.cvgSave = NULL;
                 }
 
+#ifdef RAM_4MB
+                if (this->pauseBgPreRender.cvgSave != NULL) {
+                    SysCfb_HoldWorkBuffer();
+                    if (sMotionBlurStatus != MOTION_BLUR_OFF) {
+                        sMotionBlurStatus = MOTION_BLUR_SETUP;
+                    }
+                }
+#endif
+
                 PreRender_SaveFramebuffer(&this->pauseBgPreRender, &sp74);
 
                 if (this->pauseBgPreRender.cvgSave != NULL) {
@@ -1442,6 +1521,16 @@ SkipPostWorldDraw:
     CLOSE_DISPS(gfxCtx);
 }
 
+#ifdef RAM_4MB
+// The notebook needs the Z buffer, which contains the background of the pause menu
+void Play_MovePauseBg(void* dst, void* src) {
+    osWritebackDCache(src, sizeof(gLoBuffer.zBuffer));
+    osInvalDCache(src, sizeof(gLoBuffer.zBuffer));
+    bcopy(src, dst, sizeof(gLoBuffer.zBuffer));
+    osWritebackDCache(dst, sizeof(gLoBuffer.zBuffer));
+}
+#endif
+
 void Play_Draw(PlayState* this) {
     GraphicsContext* gfxCtx = this->state.gfxCtx;
 
@@ -1451,6 +1540,11 @@ void Play_Draw(PlayState* this) {
         if (sBombersNotebookOpen) {
             if (gSysCfbHiResEnabled != 1) {
                 Sched_FlushTaskQueue();
+#ifdef RAM_4MB
+                SysCfb_HoldWorkBuffer();
+                Play_MovePauseBg(gHiBuffer.framebuffer, gLoBuffer.zBuffer);
+                SysCfb_SetHiResFramebuffer(NOTEBOOK_FRAMEBUFFER(this));
+#endif
                 SysCfb_SetHiResMode();
                 gfxCtx2->curFrameBuffer = SysCfb_GetFramebuffer(gfxCtx2->framebufferIndex % 2);
                 gfxCtx2->zbuffer = SysCfb_GetZBuffer();
@@ -1463,6 +1557,9 @@ void Play_Draw(PlayState* this) {
         } else {
             if (gSysCfbHiResEnabled != 0) {
                 Sched_FlushTaskQueue();
+#ifdef RAM_4MB
+                Play_MovePauseBg(gLoBuffer.zBuffer, gHiBuffer.framebuffer);
+#endif
                 SysCfb_SetLoResMode();
                 gfxCtx2->curFrameBuffer = SysCfb_GetFramebuffer(gfxCtx2->framebufferIndex % 2);
                 gfxCtx2->zbuffer = SysCfb_GetZBuffer();
@@ -1486,6 +1583,10 @@ void Play_Draw(PlayState* this) {
 void Play_Main(GameState* thisx) {
     static Input* prevInput = NULL;
     PlayState* this = (PlayState*)thisx;
+
+#ifdef RAM_4MB
+    Play_LendFreeMemory(this);
+#endif
 
     prevInput = CONTROLLER1(&this->state);
     DebugDisplay_Init();
@@ -2242,16 +2343,25 @@ void Play_Init(GameState* thisx) {
 
     R_PAUSE_BG_PRERENDER_STATE = PAUSE_BG_PRERENDER_OFF;
     R_PICTO_PHOTO_STATE = PICTO_PHOTO_STATE_OFF;
+#ifdef RAM_4MB
+    sScratchBuffer = NULL;
+#endif
 
     PreRender_Init(&this->pauseBgPreRender);
     PreRender_SetValuesSave(&this->pauseBgPreRender, gCfbWidth, gCfbHeight, NULL, NULL, NULL);
     PreRender_SetValues(&this->pauseBgPreRender, gCfbWidth, gCfbHeight, NULL, NULL);
 
     this->unk_18E64 = gWorkBuffer;
-    this->pictoPhotoI8 = gHiBuffer.pictoPhotoI8;
+    this->pictoPhotoI8 = PICTO_PHOTO_BUFFER;
+#ifdef RAM_4MB
+    this->unk_18E68 = gWorkBuffer;
+    this->unk_18E58 = gLoBuffer.coverage;
+    this->unk_18E60 = gWorkBuffer;
+#else
     this->unk_18E68 = gHiBuffer.D_80784600;
     this->unk_18E58 = gHiBuffer.D_80784600;
     this->unk_18E60 = gHiBuffer.D_80784600;
+#endif
     gTransitionTileState = TRANS_TILE_OFF;
     this->transitionMode = TRANS_MODE_OFF;
     D_801D0D54 = false;

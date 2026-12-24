@@ -11,6 +11,9 @@ void Room_Noop(PlayState* play, Room* room, Input* input, s32 arg3);
 void Room_Init(PlayState* play, RoomContext* roomCtx);
 size_t Room_SetupFirstRoom(PlayState* play, RoomContext* roomCtx);
 s32 Room_RequestNewRoom(PlayState* play, RoomContext* roomCtx, s32 index);
+#ifdef RAM_4MB
+void Room_LoadAll(PlayState* play, RoomContext* roomCtx);
+#endif
 s32 Room_ProcessRoomRequest(PlayState* play, RoomContext* roomCtx);
 void Room_Draw(PlayState* play, Room* room, u32 flags);
 

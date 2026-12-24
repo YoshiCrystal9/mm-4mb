@@ -7,6 +7,16 @@
 #include "z_kaleido_scope.h"
 
 #include "sys_cmpdma.h"
+#ifdef RAM_4MB
+#include "buffers.h"
+#include "sys_cfb.h"
+#include "scheduler.h"
+
+// These replace the current room, the objects and the skybox, Object_LoadAll restores them
+#define PAUSE_ICON_ITEM_SEGMENT(play) ((void*)ALIGN16((uintptr_t)(play)->objectCtx.roomSpaceStart))
+#define PAUSE_ICON_ITEM_24_SEGMENT ((void*)gLoBuffer.pictoPhotoI8)
+#define PAUSE_ICON_ITEM_ALT_SEGMENT ((void*)gLoBuffer.skyboxBuffer)
+#endif
 #include "z64map.h"
 #include "z64skybox.h"
 #include "z64view.h"
@@ -2813,6 +2823,60 @@ u16 sCursorPointsToOcarinaModes[] = {
     OCARINA_MODE_WARP_TO_STONE_TOWER,
 };
 
+#ifdef RAM_4MB
+void KaleidoScope_LoadSegments(PlayState* play) {
+    PauseContext* pauseCtx = &play->pauseCtx;
+    size_t size;
+    s32 itemId;
+
+    SysCfb_HoldWorkBuffer();
+
+    pauseCtx->iconItemSegment = PAUSE_ICON_ITEM_SEGMENT(play);
+    CmpDma_LoadAllFiles(SEGMENT_ROM_START(icon_item_static_yar), pauseCtx->iconItemSegment,
+                        SEGMENT_ROM_SIZE(icon_item_static_syms));
+
+    gSegments[0x08] = OS_K0_TO_PHYSICAL(pauseCtx->iconItemSegment);
+
+    for (itemId = 0; itemId <= ITEM_BOW_FIRE; itemId++) {
+        if (!gPlayerFormItemRestrictions[GET_PLAYER_FORM][itemId]) {
+            KaleidoScope_GrayOutTextureRGBA32(Lib_SegmentedToVirtual(gItemIcons[itemId]),
+                                              ICON_ITEM_TEX_WIDTH * ICON_ITEM_TEX_HEIGHT);
+        }
+    }
+
+    pauseCtx->iconItem24Segment = PAUSE_ICON_ITEM_24_SEGMENT;
+    size = SEGMENT_ROM_SIZE(icon_item_24_static_syms);
+    CmpDma_LoadAllFiles(SEGMENT_ROM_START(icon_item_24_static_yar), pauseCtx->iconItem24Segment, size);
+    pauseCtx->iconItemLangSegment = (void*)ALIGN16((uintptr_t)pauseCtx->iconItem24Segment + size);
+
+    pauseCtx->iconItemAltSegment = PAUSE_ICON_ITEM_ALT_SEGMENT;
+    if (Map_CurRoomHasMapI(play)) {
+        size = SEGMENT_ROM_SIZE(icon_item_dungeon_static);
+        DmaMgr_RequestSync(pauseCtx->iconItemAltSegment, SEGMENT_ROM_START(icon_item_dungeon_static), size);
+        MapDisp_AllocDungeonMap(play, (void*)ALIGN16((uintptr_t)pauseCtx->iconItemAltSegment + size));
+        sInDungeonScene = true;
+    } else {
+        size = SEGMENT_ROM_SIZE(icon_item_field_static);
+        DmaMgr_RequestSync(pauseCtx->iconItemAltSegment, SEGMENT_ROM_START(icon_item_field_static), size);
+        sInDungeonScene = false;
+    }
+
+    size = SEGMENT_ROM_SIZE(icon_item_jpn_static);
+    DmaMgr_RequestSync(pauseCtx->iconItemLangSegment, SEGMENT_ROM_START(icon_item_jpn_static), size);
+
+    pauseCtx->nameSegment = (void*)ALIGN16((uintptr_t)pauseCtx->iconItemLangSegment + size);
+
+    //! note: `worldMapArea` never set to a value other than 0
+    if (((void)0, gSaveContext.worldMapArea) < 22) {
+        Kaleido_LoadMapNameStaticLarge(pauseCtx->nameSegment + 0x400, ((void)0, gSaveContext.worldMapArea));
+    }
+
+    pauseCtx->iconItemVtxSegment = (void*)ALIGN16((uintptr_t)pauseCtx->nameSegment + 0xA00);
+    DmaMgr_RequestSync(pauseCtx->iconItemVtxSegment, SEGMENT_ROM_START(icon_item_vtx_static),
+                       SEGMENT_ROM_SIZE(icon_item_vtx_static));
+}
+#endif
+
 void KaleidoScope_Update(PlayState* play) {
     static s16 sUnpausedHudVisibility = HUD_VISIBILITY_IDLE;
     static s16 sNextMainState = PAUSE_MAIN_STATE_IDLE;
@@ -2865,6 +2929,10 @@ void KaleidoScope_Update(PlayState* play) {
             sPauseCursorRightX = 155;
             pauseCtx->roll = -314.0f;
 
+#ifdef RAM_4MB
+            KaleidoScope_LoadSegments(play);
+            Interface_SetAButtonDoAction(play, DO_ACTION_INFO);
+#else
             pauseCtx->iconItemSegment = (void*)ALIGN16((uintptr_t)play->objectCtx.spaceStart);
             size0 = SEGMENT_ROM_SIZE(icon_item_static_syms);
             CmpDma_LoadAllFiles(SEGMENT_ROM_START(icon_item_static_yar), pauseCtx->iconItemSegment, size0);
@@ -2914,6 +2982,7 @@ void KaleidoScope_Update(PlayState* play) {
             pauseCtx->iconItemVtxSegment = (void*)ALIGN16((uintptr_t)pauseCtx->nameSegment + 0xA00);
             DmaMgr_RequestSync(pauseCtx->iconItemVtxSegment, SEGMENT_ROM_START(icon_item_vtx_static),
                                SEGMENT_ROM_SIZE(icon_item_vtx_static));
+#endif
 
             pauseCtx->unk_2B6 = 255;
             pauseCtx->unk_2B7 = 255;
@@ -3039,6 +3108,12 @@ void KaleidoScope_Update(PlayState* play) {
 
                 case PAUSE_MAIN_STATE_BOMBERS_NOTEBOOK_OPEN:
                     if (!play->pauseCtx.bombersNotebookOpen) {
+#ifdef RAM_4MB
+                        Sched_FlushTaskQueue();
+                        osViBlack(true);
+                        KaleidoScope_LoadSegments(play);
+                        pauseCtx->namedItem = PAUSE_ITEM_NONE;
+#endif
                         pauseCtx->mainState = PAUSE_MAIN_STATE_IDLE;
                     }
                     break;
@@ -3193,16 +3268,29 @@ void KaleidoScope_Update(PlayState* play) {
             pauseCtx->roll = -434.0f;
             Interface_SetHudVisibility(HUD_VISIBILITY_NONE);
 
+#ifdef RAM_4MB
+            SysCfb_HoldWorkBuffer();
+            pauseCtx->iconItemSegment = PAUSE_ICON_ITEM_SEGMENT(play);
+#else
             pauseCtx->iconItemSegment =
                 (void*)(((uintptr_t)play->objectCtx.spaceStart + 0x30) & ~0x3F); // Messed up ALIGN64
+#endif
             size0 = SEGMENT_ROM_SIZE(icon_item_static_syms);
             CmpDma_LoadAllFiles(SEGMENT_ROM_START(icon_item_static_yar), pauseCtx->iconItemSegment, size0);
 
+#ifdef RAM_4MB
+            pauseCtx->iconItem24Segment = PAUSE_ICON_ITEM_24_SEGMENT;
+#else
             pauseCtx->iconItem24Segment = (void*)ALIGN16((uintptr_t)pauseCtx->iconItemSegment + size0);
+#endif
             size1 = SEGMENT_ROM_SIZE(icon_item_24_static_syms);
             CmpDma_LoadAllFiles(SEGMENT_ROM_START(icon_item_24_static_yar), pauseCtx->iconItem24Segment, size1);
 
+#ifdef RAM_4MB
+            pauseCtx->iconItemAltSegment = PAUSE_ICON_ITEM_ALT_SEGMENT;
+#else
             pauseCtx->iconItemAltSegment = (void*)ALIGN16((uintptr_t)pauseCtx->iconItem24Segment + size1);
+#endif
             size2 = SEGMENT_ROM_SIZE(icon_item_gameover_static);
             DmaMgr_RequestSync(pauseCtx->iconItemAltSegment, SEGMENT_ROM_START(icon_item_gameover_static), size2);
 
@@ -3443,16 +3531,29 @@ void KaleidoScope_Update(PlayState* play) {
             sPauseCursorLeftX = -175;
             sPauseCursorRightX = 155;
 
+#ifdef RAM_4MB
+            SysCfb_HoldWorkBuffer();
+            pauseCtx->iconItemSegment = PAUSE_ICON_ITEM_SEGMENT(play);
+#else
             pauseCtx->iconItemSegment = (void*)ALIGN16((uintptr_t)play->objectCtx.spaceStart);
+#endif
             size0 = SEGMENT_ROM_SIZE(icon_item_static_syms);
             CmpDma_LoadAllFiles(SEGMENT_ROM_START(icon_item_static_yar), pauseCtx->iconItemSegment, size0);
 
+#ifdef RAM_4MB
+            pauseCtx->iconItemAltSegment = PAUSE_ICON_ITEM_ALT_SEGMENT;
+#else
             pauseCtx->iconItemAltSegment = (void*)ALIGN16((uintptr_t)pauseCtx->iconItemSegment + size0);
+#endif
             sInDungeonScene = false;
             size1 = SEGMENT_ROM_SIZE(icon_item_field_static);
             DmaMgr_RequestSync(pauseCtx->iconItemAltSegment, SEGMENT_ROM_START(icon_item_field_static), size1);
 
+#ifdef RAM_4MB
+            pauseCtx->iconItemLangSegment = PAUSE_ICON_ITEM_24_SEGMENT;
+#else
             pauseCtx->iconItemLangSegment = (void*)ALIGN16((uintptr_t)pauseCtx->iconItemAltSegment + size1);
+#endif
             size2 = SEGMENT_ROM_SIZE(icon_item_jpn_static);
             DmaMgr_RequestSync(pauseCtx->iconItemLangSegment, SEGMENT_ROM_START(icon_item_jpn_static), size2);
 

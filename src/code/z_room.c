@@ -525,7 +525,15 @@ size_t Room_SetupFirstRoom(PlayState* play, RoomContext* roomCtx) {
         }
     }
 
+#ifdef RAM_4MB
+    if (roomBufferSize > play->objectCtx.roomSpaceSize) {
+        _dbg_hungup("../z_room.c", __LINE__);
+    }
+    roomBufferSize = play->objectCtx.roomSpaceSize;
+    roomCtx->bufPtrs[0] = play->objectCtx.roomSpaceStart;
+#else
     roomCtx->bufPtrs[0] = THA_AllocTailAlign16(&play->state.tha, roomBufferSize);
+#endif
     if (roomCtx->bufPtrs[0] == NULL) {
         _dbg_hungup("../z_room.c", 1078);
     }
@@ -556,6 +564,28 @@ size_t Room_SetupFirstRoom(PlayState* play, RoomContext* roomCtx) {
 
     return roomBufferSize;
 }
+
+#ifdef RAM_4MB
+void Room_LoadAll(PlayState* play, RoomContext* roomCtx) {
+    Room* rooms[2];
+    s32 i;
+
+    rooms[0] = &roomCtx->curRoom;
+    rooms[1] = &roomCtx->prevRoom;
+    for (i = 0; i < ARRAY_COUNT(rooms); i++) {
+        void* segment = rooms[i]->segment;
+
+        if ((i == 0) && (roomCtx->status == 1)) {
+            segment = roomCtx->roomRequestAddr;
+        }
+        if ((segment != NULL) && (rooms[i]->num >= 0)) {
+            RomFile* file = &play->roomList.romFiles[rooms[i]->num];
+
+            DmaMgr_RequestSync(segment, file->vromStart, file->vromEnd - file->vromStart);
+        }
+    }
+}
+#endif
 
 /**
  * Tries to create an asynchronous request to transfer room data into memory.

@@ -42,6 +42,11 @@ typedef struct {
  *=====================================================================
  */
 
+#if defined(RAM_4MB) && !defined(CAMERA_DATA_TABLES)
+extern CameraSetting sCameraSettings[];
+extern CameraUpdateFunc sCameraUpdateHandlers[];
+extern s16* sGlobalCamDataSettingsPtr;
+#else
 CameraModeValue sSetNormal0ModeNormalData[] = {
     CAM_FUNCDATA_NORM1(-20, 280, 320, 10, 22, 15, 40, 60, 84,
                        CAM_INTERFACE_FLAGS(CAM_LETTERBOX_NONE, CAM_HUD_VISIBILITY_ALL,
@@ -3786,7 +3791,9 @@ CameraUpdateFunc sCameraUpdateHandlers[] = {
     Camera_Special8,
     Camera_Special9,
 };
+#endif
 
+#ifndef CAMERA_DATA_TABLES
 s16 sCameraNextUID = 0;
 s32 sCameraInterfaceFlags = 1;
 s32 sCameraHudVisibility = 2;
@@ -3806,3 +3813,4 @@ s16 D_801B9E34[] = {
 s32 sUpdateCameraDirection = false;
 static s32 sIsFalse = false;
 s32 sCameraInitSceneTimer = 0;
+#endif

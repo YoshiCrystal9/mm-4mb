@@ -64,7 +64,12 @@ void Main_InitMemory(void) {
     Main_ClearMemory(&gLoBuffer.skyboxBuffer, SEGMENT_END(framebuffer_lo));
 
     // Clear all the buffers after the `code` segment, up to the end of the available RAM space
+#ifdef RAM_4MB
+    Main_ClearMemory(SEGMENT_END(code), (void*)FRAMEBUFFERS_START_ADDR);
+    Main_ClearMemory(&gHiBuffer, memEnd);
+#else
     Main_ClearMemory(SEGMENT_END(code), memEnd);
+#endif
 }
 
 void Main_Init(void) {

@@ -39,6 +39,9 @@
  * DPad-Up may be pressed to enable sending fault pages over osSyncPrintf as well as displaying them on-screen.
  * DPad-Down disables sending fault pages over osSyncPrintf.
  */
+#ifdef RAM_4MB
+#include "pager.h"
+#endif
 #include "fault.h"
 #include "fault_internal.h"
 
@@ -578,6 +581,14 @@ void Fault_WaitForButtonCombo(void) {
     } while (!CHECK_BTN_ALL(input->cur.button, BTN_DLEFT | BTN_L | BTN_R | BTN_CRIGHT));
 }
 
+#ifdef RAM_4MB
+#define FAULT_RAM_END PHYS_TO_K0(osMemSize)
+#define FAULT_IS_CODE_ADDR(addr) (((addr) >= PAGER_RAM_BASE) && ((addr) < K0BASE + K0SIZE))
+#else
+#define FAULT_RAM_END (K0BASE + 0x800000)
+#define FAULT_IS_CODE_ADDR(addr) (((addr) >= K0BASE) && ((addr) < K2BASE))
+#endif
+
 void Fault_DrawMemDumpContents(const char* title, uintptr_t addr, u32 param_3) {
     uintptr_t alignedAddr = addr;
     u32* writeAddr;
@@ -592,8 +603,8 @@ void Fault_DrawMemDumpContents(const char* title, uintptr_t addr, u32 param_3) {
     //! @bug The loop below draws 22 * 4 * 4 = 0x160 bytes per page. Due to this, by scrolling further than
     //! 0x807FFEA0 some invalid bytes are read from outside of 8MB RDRAM space. This does not cause a crash,
     //! however the values it displays are meaningless. On N64 hardware these invalid addresses are read as 0.
-    if (alignedAddr > (K0BASE + 0x800000 - 0x100)) {
-        alignedAddr = K0BASE + 0x800000 - 0x100;
+    if (alignedAddr > (FAULT_RAM_END - 0x100)) {
+        alignedAddr = FAULT_RAM_END - 0x100;
     }
 
     // Ensure address is word-aligned
@@ -646,8 +657,8 @@ void Fault_DrawMemDump(uintptr_t pc, uintptr_t sp, uintptr_t cLeftJump, uintptr_
             addr = K0BASE;
         }
         // 8MB RAM, leave room to display 0x100 bytes on the final page
-        if (addr > (K0BASE + 0x800000 - 0x100)) {
-            addr = K0BASE + 0x800000 - 0x100;
+        if (addr > (FAULT_RAM_END - 0x100)) {
+            addr = FAULT_RAM_END - 0x100;
         }
 
         // Align down the address to 0x10 bytes and draw the page contents
@@ -760,14 +771,14 @@ void Fault_WalkStack(uintptr_t* spPtr, uintptr_t* pcPtr, uintptr_t* raPtr) {
     s16 insnLo;
     u32 imm;
 
-    if ((sp % 4 != 0) || (sp < K0BASE) || (sp >= K2BASE) || (ra % 4 != 0) || (ra < K0BASE) || (ra >= K2BASE)) {
+    if ((sp % 4 != 0) || (sp < K0BASE) || (sp >= K2BASE) || (ra % 4 != 0) || !FAULT_IS_CODE_ADDR(ra)) {
         *spPtr = 0;
         *pcPtr = 0;
         *raPtr = 0;
         return;
     }
 
-    if ((pc % 4 != 0) || (pc < K0BASE) || (pc >= K2BASE)) {
+    if ((pc % 4 != 0) || !FAULT_IS_CODE_ADDR(pc)) {
         *pcPtr = ra;
         return;
     }

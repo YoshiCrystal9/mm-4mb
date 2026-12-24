@@ -113,6 +113,10 @@ u16 gBombersNotebookWeekEventFlags[BOMBERS_NOTEBOOK_EVENT_MAX] = {
 #undef DEFINE_PERSON
 #undef DEFINE_EVENT
 
+#ifdef RAM_4MB
+extern MessageTableEntry sMessageTableNES[];
+extern MessageTableEntry sMessageTableCredits[];
+#else
 #define DEFINE_MESSAGE(textId, type, yPos, msg) { textId, (((type) & 0xF) << 4) | ((yPos) & 0xF), _message_##textId },
 
 MessageTableEntry sMessageTableNES[] = {
@@ -131,6 +135,7 @@ MessageTableEntry sMessageTableCredits[] = {
 };
 
 #undef DEFINE_MESSAGE
+#endif
 
 s16 gTextBoxBackgroundTypes[TEXTBOX_TYPE_MAX] = {
     TEXTBOX_BG_DEFAULT,  //  TEXTBOX_TYPE_BLACK
@@ -6114,7 +6119,11 @@ void Message_Init(PlayState* play) {
 
     View_Init(&msgCtx->view, play->state.gfxCtx);
 
+#ifdef RAM_4MB
+    msgCtx->textboxSegment = THA_AllocTailAlign16(&play->state.tha, 0x2200);
+#else
     msgCtx->textboxSegment = THA_AllocTailAlign16(&play->state.tha, 0x13C00);
+#endif
 
     font = &play->msgCtx.font;
     Font_LoadOrderedFont(&play->msgCtx.font);

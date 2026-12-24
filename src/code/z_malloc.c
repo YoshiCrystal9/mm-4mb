@@ -1,6 +1,9 @@
 #include "zelda_arena.h"
 
 #include "libc64/os_malloc.h"
+#ifdef RAM_4MB
+#include "pager.h"
+#endif
 
 Arena sZeldaArena;
 
@@ -49,7 +52,28 @@ void ZeldaArena_Init(void* start, size_t size) {
     __osMallocInit(&sZeldaArena, start, size);
 }
 
+#ifdef RAM_4MB
+void ZeldaArena_LendFreeMemory(void) {
+    ArenaNode* node;
+
+    for (node = sZeldaArena.head; node != NULL; node = node->next) {
+        if (node->isFree) {
+            u8* start = (u8*)node + sizeof(ArenaNode);
+
+            Pager_LendMemory(start, start + node->size);
+        }
+    }
+}
+#endif
+
 void ZeldaArena_Cleanup(void) {
+#ifdef RAM_4MB
+    ArenaNode* node;
+
+    for (node = sZeldaArena.head; node != NULL; node = node->next) {
+        Pager_ReclaimMemory(node, (u8*)node + sizeof(ArenaNode) + node->size);
+    }
+#endif
     __osMallocCleanup(&sZeldaArena);
 }
 

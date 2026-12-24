@@ -341,6 +341,22 @@ void Skybox_Reload(PlayState* play, SkyboxContext* skyboxCtx, s16 skyboxId) {
     }
 }
 
+#ifdef RAM_4MB
+void Skybox_LoadTextures(SkyboxContext* skyboxCtx, u8 skybox1Index, u8 skybox2Index) {
+    if (skyboxCtx->staticSegments[0] == NULL) {
+        return;
+    }
+
+    DmaMgr_RequestSync(skyboxCtx->staticSegments[0],
+                       (skybox1Index == 0) ? SEGMENT_ROM_START(d2_fine_static) : SEGMENT_ROM_START(d2_cloud_static),
+                       SEGMENT_ROM_SIZE(d2_cloud_static));
+    DmaMgr_RequestSync(skyboxCtx->staticSegments[1],
+                       (skybox2Index == 1) ? SEGMENT_ROM_START(d2_cloud_static) : SEGMENT_ROM_START(d2_fine_static),
+                       SEGMENT_ROM_SIZE(d2_fine_static));
+    DmaMgr_RequestSync(skyboxCtx->palette, SEGMENT_ROM_START(d2_fine_pal_static), SEGMENT_ROM_SIZE(d2_fine_pal_static));
+}
+#endif
+
 void Skybox_Init(GameState* gameState, SkyboxContext* skyboxCtx, s16 skyboxId) {
     skyboxCtx->shouldDraw = false;
     skyboxCtx->rot.x = skyboxCtx->rot.y = skyboxCtx->rot.z = 0.0f;

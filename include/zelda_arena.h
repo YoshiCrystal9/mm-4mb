@@ -12,6 +12,9 @@ void ZeldaArena_GetSizes(size_t* outMaxFree, size_t* outFree, size_t* outAlloc);
 s32 ZeldaArena_Check(void);
 void ZeldaArena_Init(void* start, size_t size);
 void ZeldaArena_Cleanup(void);
+#ifdef RAM_4MB
+void ZeldaArena_LendFreeMemory(void);
+#endif
 u8 ZeldaArena_IsInitialized(void);
 
 #endif

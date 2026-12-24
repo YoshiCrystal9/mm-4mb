@@ -1620,9 +1620,26 @@ void BgCheck_Allocate(CollisionContext* colCtx, PlayState* play, CollisionHeader
     }
 
     SSNodeList_Init(&colCtx->polyNodes);
+#ifdef RAM_4MB
+    // Build the list in the free memory of the arena first to get its size
+    {
+        void* tbl = (void*)ALIGN8((uintptr_t)play->state.tha.head);
+        u32 count;
+
+        colCtx->polyNodes.tbl = tbl;
+        colCtx->polyNodes.max = MIN(tblMax, (THA_GetRemaining(&play->state.tha) - 8) / sizeof(SSNode));
+        BgCheck_InitStaticLookup(colCtx, play, colCtx->lookupTbl);
+
+        count = colCtx->polyNodes.count;
+        SSNodeList_Alloc(play, &colCtx->polyNodes, count, colCtx->colHeader->numPolygons);
+        colCtx->polyNodes.count = count;
+        bcopy(tbl, colCtx->polyNodes.tbl, count * sizeof(SSNode));
+    }
+#else
     SSNodeList_Alloc(play, &colCtx->polyNodes, tblMax, colCtx->colHeader->numPolygons);
 
     lookupTblMemSize = BgCheck_InitStaticLookup(colCtx, play, colCtx->lookupTbl);
+#endif
 
     DynaPoly_Init(play, &colCtx->dyna);
     DynaPoly_Alloc(play, &colCtx->dyna);

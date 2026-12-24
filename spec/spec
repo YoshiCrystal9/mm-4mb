@@ -13,7 +13,12 @@ endseg
 
 beginseg
     name "makerom"
+#ifdef RAM_4MB
+    // The entry point is 0x1000 bytes after this and has to be after framebuffer_lo
+    address 0x80088000
+#else
     address 0x8007F000
+#endif
     include "$(BUILD_DIR)/src/makerom/rom_header.o"
     include "$(BUILD_DIR)/src/makerom/ipl3.o"
     include "$(BUILD_DIR)/src/makerom/entry.o"
@@ -26,6 +31,10 @@ beginseg
     include "$(BUILD_DIR)/src/boot/idle.o"
     include "$(BUILD_DIR)/src/boot/viconfig.o"
     include "$(BUILD_DIR)/src/boot/carthandle.o"
+#ifdef RAM_4MB
+    include "$(BUILD_DIR)/src/boot/pager.o"
+    include "$(BUILD_DIR)/src/boot/pager_asm.o"
+#endif
     include "$(BUILD_DIR)/src/boot/z_std_dma.o"
     include "$(BUILD_DIR)/src/boot/yaz0.o"
     include "$(BUILD_DIR)/src/boot/irqmgr.o"
@@ -618,6 +627,9 @@ beginseg
     include "$(BUILD_DIR)/src/code/z_bg_collect.o"
     include "$(BUILD_DIR)/src/code/z_bg_item.o"
     include "$(BUILD_DIR)/src/code/z_camera.o"
+#ifdef RAM_4MB
+    include "$(BUILD_DIR)/src/code/z_camera_data.o"
+#endif
     include "$(BUILD_DIR)/src/code/z_collision_btltbls.o"
     pad_text
     include "$(BUILD_DIR)/src/code/z_collision_check.o"
@@ -695,6 +707,9 @@ beginseg
     include "$(BUILD_DIR)/src/code/z_sram_NES.o"
 #endif
     include "$(BUILD_DIR)/src/code/z_message.o"
+#ifdef RAM_4MB
+    include "$(BUILD_DIR)/src/code/z_message_tables.o"
+#endif
 #if MM_VERSION >= N64_US
     include "$(BUILD_DIR)/src/code/z_message_nes.o"
 #endif
@@ -797,14 +812,21 @@ beginseg
     name "framebuffer_hi"
     flags NOLOAD
     // This has to be fixed location in VRAM. See the FRAMEBUFFERS_START_ADDR define on `buffers.h` for a more in-depth explanation
+#ifndef RAM_4MB
     address 0x80780000
+#endif
     include "$(BUILD_DIR)/src/buffers/framebuffer_hi.o"
 endseg
 
 beginseg
     name "ovl_title"
     compress
+#ifdef RAM_4MB
+    // Overlays have to be within reach of `jal` instructions in the main program, see pager.h
+    address 0x10800000
+#else
     address 0x80800000
+#endif
     include "$(BUILD_DIR)/src/overlays/gamestates/ovl_title/z_title.o"
     include "$(BUILD_DIR)/src/overlays/gamestates/ovl_title/ovl_title_reloc.o"
 endseg
@@ -5155,6 +5177,41 @@ beginseg
     number 4
     include "$(BUILD_DIR)/assets/objects/gameplay_keep/gameplay_keep.o"
 endseg
+
+#ifdef RAM_4MB
+// Only used by one actor, see tools/split_assets.py
+beginseg
+    name "gameplay_keep_elegy_human"
+    compress
+    romalign 0x1000
+    number 6
+    include "$(BUILD_DIR)/assets/objects/gameplay_keep/gameplay_keep_elegy_human.o"
+endseg
+
+beginseg
+    name "gameplay_keep_elegy_goron"
+    compress
+    romalign 0x1000
+    number 6
+    include "$(BUILD_DIR)/assets/objects/gameplay_keep/gameplay_keep_elegy_goron.o"
+endseg
+
+beginseg
+    name "gameplay_keep_elegy_zora"
+    compress
+    romalign 0x1000
+    number 6
+    include "$(BUILD_DIR)/assets/objects/gameplay_keep/gameplay_keep_elegy_zora.o"
+endseg
+
+beginseg
+    name "gameplay_keep_elegy_deku"
+    compress
+    romalign 0x1000
+    number 6
+    include "$(BUILD_DIR)/assets/objects/gameplay_keep/gameplay_keep_elegy_deku.o"
+endseg
+#endif
 
 beginseg
     name "gameplay_field_keep"

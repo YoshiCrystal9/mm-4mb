@@ -143,6 +143,9 @@ void Play_EnableMotionBlur(u32 alpha);
 void Play_DisableMotionBlur(void);
 void Play_SetMotionBlurPriorityAlpha(u32 alpha);
 void Play_EnableMotionBlurPriority(u32 alpha);
+#ifdef RAM_4MB
+void* Play_GetScratchBuffer(void);
+#endif
 void Play_DisableMotionBlurPriority(void);
 void Play_TriggerPictoPhoto(void);
 Gfx* Play_SetFog(PlayState* this, Gfx* gfx);

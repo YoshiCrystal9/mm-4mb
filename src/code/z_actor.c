@@ -2944,7 +2944,11 @@ void Actor_DrawLensActors(PlayState* play, s32 numLensActors, Actor** lensActors
     if (dbgVar1) {
         gfx = POLY_XLU_DISP;
         zbuffer = gfxCtx->zbuffer;
+#ifdef RAM_4MB
+        spA4 = Play_GetScratchBuffer();
+#else
         spA4 = play->unk_18E68;
+#endif
 
         if (dbgVar2) {
             PreRender_SetValues(&play->pauseBgPreRender, gCfbWidth, gCfbHeight, gfxCtx->curFrameBuffer, zbuffer);
@@ -3425,6 +3429,11 @@ Actor* Actor_RemoveFromCategory(PlayState* play, ActorContext* actorCtx, Actor* 
     return newHead;
 }
 
+#ifdef RAM_4MB
+// Overlays listed in spec/paging.txt: the code is paged, the data has a fixed address in RAM
+#define ACTOR_OVERLAY_IS_PAGED(entry) ((uintptr_t)(entry)->vramStart >= K0BASE)
+#endif
+
 void Actor_FreeOverlay(ActorOverlay* entry) {
     if (entry->numLoaded == 0) {
         PRINTF(T("アクタークライアントが０になりました\n", "Actor clients are now 0\n"));
@@ -3436,6 +3445,10 @@ void Actor_FreeOverlay(ActorOverlay* entry) {
                 PRINTF(T("絶対魔法領域確保なので解放しません\n",
                          "Absolute magic field reserved, so deallocation will not occur\n"));
                 entry->loadedRamAddr = NULL;
+#ifdef RAM_4MB
+            } else if (ACTOR_OVERLAY_IS_PAGED(entry)) {
+                entry->loadedRamAddr = NULL;
+#endif
             } else {
                 PRINTF(T("オーバーレイ解放します\n", "Overlay deallocated\n"));
                 ZeldaArena_Free(entry->loadedRamAddr);
@@ -3463,6 +3476,17 @@ ActorProfile* Actor_LoadOverlay(ActorContext* actorCtx, s16 index) {
     if (overlayEntry->vramStart == NULL) {
         profile = overlayEntry->profile;
     } else {
+#ifdef RAM_4MB
+        if ((overlayEntry->loadedRamAddr == NULL) && ACTOR_OVERLAY_IS_PAGED(overlayEntry)) {
+            size_t dataSize = overlayEntry->file.vromEnd - overlayEntry->file.vromStart;
+
+            overlayEntry->loadedRamAddr = overlayEntry->vramStart;
+            DmaMgr_RequestSync(overlayEntry->vramStart, overlayEntry->file.vromStart, dataSize);
+            bzero((u8*)overlayEntry->vramStart + dataSize, overlaySize - dataSize);
+            overlayEntry->numLoaded = 0;
+        }
+#endif
+
         if (overlayEntry->loadedRamAddr == NULL) {
             if (overlayEntry->allocType & ALLOCTYPE_ABSOLUTE) {
                 if (actorCtx->absoluteSpace == NULL) {

@@ -54,8 +54,10 @@ void __osInitialize_common(void) {
     osWritebackDCache((void*)UT_VEC, E_VEC - UT_VEC + sizeof(__osExceptionVector));
     osInvalICache((void*)UT_VEC, E_VEC - UT_VEC + sizeof(__osExceptionVector));
     __createSpeedParam();
+#ifndef RAM_4MB
     osUnmapTLBAll();
     osMapTLBRdb();
+#endif
 
     osClockRate = osClockRate * 3 / 4;
 

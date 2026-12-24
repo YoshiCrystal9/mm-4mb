@@ -7,8 +7,13 @@
  *     These are for specific fragment overlays with the .ovl file extension
  */
 #include "global.h"
+#include "alignment.h"
+#include "stddef.h"
 #include "libc64/malloc.h"
 #include "libu64/loadfragment.h"
+#ifdef RAM_4MB
+#include "pager.h"
+#endif
 
 s32 gOverlayLogSeverity = 2;
 
@@ -20,6 +25,16 @@ s32 gOverlayLogSeverity = 2;
 
 // Extract MIPS jump target from an instruction word
 #define MIPS_JUMP_TARGET(insn) (((insn) & 0x03FFFFFF) << 2)
+
+#ifdef RAM_4MB
+// Code runs from the TLB mapped mirror of RAM, data stays in KSEG0
+#define RELOCATE(vram) \
+    ((vram) - vramu32 + ((((vram) - vramu32) < ovlRelocs->textSize) ? PAGER_K0_TO_EXEC(allocu32) : allocu32))
+#define JUMP_TARGET_TO_VRAM(target) ((target) | PAGER_RAM_BASE)
+#else
+#define RELOCATE(vram) ((vram) - vramu32 + allocu32)
+#define JUMP_TARGET_TO_VRAM(target) PHYS_TO_K0(target)
+#endif
 
 /**
  * Performs runtime relocation of overlay files, loadable code segments.
@@ -85,7 +100,7 @@ void Overlay_Relocate(void* allocatedRamAddr, OverlayRelocationSection* ovlReloc
 
                 // Check address is valid for relocation
                 if ((*relocDataP & 0x0F000000) == 0) {
-                    *relocDataP = *relocDataP - vramu32 + allocu32;
+                    *relocDataP = RELOCATE(*relocDataP);
                 } else if (gOverlayLogSeverity >= 3) {
                     // Segment pointer 32 %08x
                     // "セグメントポインタ32です %08x\n"
@@ -98,9 +113,8 @@ void Overlay_Relocate(void* allocatedRamAddr, OverlayRelocationSection* ovlReloc
                 // Relocate the address and update the instruction.
 
                 if (1) {
-                    *relocDataP =
-                        (*relocDataP & 0xFC000000) |
-                        (((PHYS_TO_K0(MIPS_JUMP_TARGET(*relocDataP)) - vramu32 + allocu32) & 0x0FFFFFFF) >> 2);
+                    *relocDataP = (*relocDataP & 0xFC000000) |
+                                  ((RELOCATE(JUMP_TARGET_TO_VRAM(MIPS_JUMP_TARGET(*relocDataP))) & 0x0FFFFFFF) >> 2);
                 } else if (gOverlayLogSeverity >= 3) {
                     // Segment pointer 26 %08x
                     // "セグメントポインタ26です %08x\n"
@@ -128,7 +142,7 @@ void Overlay_Relocate(void* allocatedRamAddr, OverlayRelocationSection* ovlReloc
 
                 // Check address is valid for relocation
                 if ((((*luiInstRef << 0x10) + (s16)*relocDataP) & 0x0F000000) == 0) {
-                    relocatedAddress = ((*regValP << 0x10) + (s16)*relocDataP) - vramu32 + allocu32;
+                    relocatedAddress = RELOCATE((*regValP << 0x10) + (s16)*relocDataP);
                     isLoNeg = (relocatedAddress & 0x8000) ? 1 : 0;
                     *luiInstRef = (*luiInstRef & 0xFFFF0000) | (((relocatedAddress >> 0x10) & 0xFFFF) + isLoNeg);
                     *relocDataP = (*relocDataP & 0xFFFF0000) | (relocatedAddress & 0xFFFF);
@@ -141,6 +155,96 @@ void Overlay_Relocate(void* allocatedRamAddr, OverlayRelocationSection* ovlReloc
     }
 }
 
+#ifdef RAM_4MB
+#define RELOC_CHUNK_COUNT 128
+
+/**
+ * Reads the relocations from ROM in chunks, .bss takes their place in RAM.
+ */
+size_t Overlay_Load(uintptr_t vromStart, uintptr_t vromEnd, void* vramStart, void* vramEnd, void* allocatedRamAddr) {
+    static u32 sRelocBuffer[RELOC_CHUNK_COUNT] ALIGNED(16);
+    OverlayRelocationSection header;
+    OverlayRelocationSection* ovlRelocs = &header;
+    size_t size = (uintptr_t)vramEnd - (uintptr_t)vramStart;
+    uintptr_t vromRelocs;
+    size_t fileSize;
+    u32 sections[RELOC_SECTION_MAX];
+    u32* relocDataP;
+    u32 reloc;
+    uintptr_t relocatedAddress;
+    u32 i;
+    u32* luiInstRef;
+    u32 isLoNeg;
+    u32* regValP;
+    u32* luiRefs[32];
+    u32 luiVals[32];
+    uintptr_t allocu32 = (uintptr_t)allocatedRamAddr;
+    uintptr_t vramu32 = (uintptr_t)vramStart;
+
+    DmaMgr_RequestSync(sRelocBuffer, vromEnd - 0x10, 0x10);
+    vromRelocs = vromEnd - sRelocBuffer[3];
+    fileSize = vromRelocs - vromStart;
+    DmaMgr_RequestSync(allocatedRamAddr, vromStart, fileSize);
+
+    DmaMgr_RequestSync(sRelocBuffer, vromRelocs, sizeof(sRelocBuffer));
+    header = *(OverlayRelocationSection*)sRelocBuffer;
+
+    sections[RELOC_SECTION_NULL] = 0;
+    sections[RELOC_SECTION_TEXT] = allocu32;
+    sections[RELOC_SECTION_DATA] = allocu32 + ovlRelocs->textSize;
+    sections[RELOC_SECTION_RODATA] = sections[RELOC_SECTION_DATA] + ovlRelocs->dataSize;
+
+    for (i = 0; i < ovlRelocs->numRelocations; i++) {
+        u32 index = i + offsetof(OverlayRelocationSection, relocations) / sizeof(u32);
+
+        if ((i != 0) && ((index % RELOC_CHUNK_COUNT) == 0)) {
+            DmaMgr_RequestSync(sRelocBuffer, vromRelocs + index * sizeof(u32), sizeof(sRelocBuffer));
+        }
+        reloc = sRelocBuffer[index % RELOC_CHUNK_COUNT];
+        relocDataP = (u32*)(sections[RELOC_SECTION(reloc)] + RELOC_OFFSET(reloc));
+
+        // See Overlay_Relocate
+        switch (RELOC_TYPE_MASK(reloc)) {
+            case R_MIPS_32 << RELOC_TYPE_SHIFT:
+                if ((*relocDataP & 0x0F000000) == 0) {
+                    *relocDataP = RELOCATE(*relocDataP);
+                }
+                break;
+
+            case R_MIPS_26 << RELOC_TYPE_SHIFT:
+                *relocDataP = (*relocDataP & 0xFC000000) |
+                              ((RELOCATE(JUMP_TARGET_TO_VRAM(MIPS_JUMP_TARGET(*relocDataP))) & 0x0FFFFFFF) >> 2);
+                break;
+
+            case R_MIPS_HI16 << RELOC_TYPE_SHIFT:
+                luiRefs[(*relocDataP >> 0x10) & 0x1F] = relocDataP;
+                luiVals[(*relocDataP >> 0x10) & 0x1F] = *relocDataP;
+                break;
+
+            case R_MIPS_LO16 << RELOC_TYPE_SHIFT:
+                luiInstRef = luiRefs[(*relocDataP >> 0x15) & 0x1F];
+                regValP = &luiVals[(*relocDataP >> 0x15) & 0x1F];
+
+                if ((((*luiInstRef << 0x10) + (s16)*relocDataP) & 0x0F000000) == 0) {
+                    relocatedAddress = RELOCATE((*regValP << 0x10) + (s16)*relocDataP);
+                    isLoNeg = (relocatedAddress & 0x8000) ? 1 : 0;
+                    *luiInstRef = (*luiInstRef & 0xFFFF0000) | (((relocatedAddress >> 0x10) & 0xFFFF) + isLoNeg);
+                    *relocDataP = (*relocDataP & 0xFFFF0000) | (relocatedAddress & 0xFFFF);
+                }
+                break;
+        }
+    }
+
+    if (ovlRelocs->bssSize != 0) {
+        bzero((void*)(allocu32 + fileSize), ovlRelocs->bssSize);
+    }
+
+    osWritebackDCache(allocatedRamAddr, size);
+    osInvalICache(allocatedRamAddr, size);
+
+    return size;
+}
+#else
 size_t Overlay_Load(uintptr_t vromStart, uintptr_t vromEnd, void* vramStart, void* vramEnd, void* allocatedRamAddr) {
     s32 pad[2];
     s32 size = vromEnd - vromStart;
@@ -197,6 +301,7 @@ size_t Overlay_Load(uintptr_t vromStart, uintptr_t vromEnd, void* vramStart, voi
 
     return size;
 }
+#endif
 
 void* Overlay_AllocateAndLoad(uintptr_t vromStart, uintptr_t vromEnd, void* vramStart, void* vramEnd) {
     void* allocatedRamAddr = malloc_r((uintptr_t)vramEnd - (uintptr_t)vramStart);

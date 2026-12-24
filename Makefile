@@ -58,6 +58,8 @@ CC_CHECK_COMP ?= gcc
 OBJDUMP_BUILD ?= 0
 # Force asm processor to run on every file
 ASM_PROC_FORCE ?= 0
+# If RAM_4MB is 1, build for a console without the Expansion Pak (4 MB of RDRAM)
+RAM_4MB ?= 0
 # Number of threads to disassmble, extract, and compress with
 N_THREADS ?= $(shell nproc)
 # MIPS toolchain prefix
@@ -76,6 +78,7 @@ export LANG := C
 
 CFLAGS :=
 CPPFLAGS :=
+BUILD_SUFFIX :=
 
 # Version-specific settings
 ifeq ($(VERSION),n64-jp-1.1)
@@ -97,6 +100,17 @@ ifeq ($(COMPILER),gcc)
   RUN_CC_CHECK := 0
 endif
 
+ifneq ($(RAM_4MB),0)
+  CFLAGS += -DRAM_4MB
+  CCASFLAGS_EXTRA := -DRAM_4MB
+  CPPFLAGS += -DRAM_4MB
+  NON_MATCHING := 1
+  BUILD_SUFFIX := -4mb
+endif
+
+# How many bytes of the code listed in spec/hot_functions.txt always stay in RAM
+PAGER_HOT_SIZE := 0x4C000
+
 ifneq ($(NON_MATCHING),0)
   CFLAGS += -DNON_MATCHING -DAVOID_UB
   CPPFLAGS += -DNON_MATCHING -DAVOID_UB
@@ -106,7 +120,7 @@ endif
 PROJECT_DIR   := $(dir $(realpath $(firstword $(MAKEFILE_LIST))))
 
 BASEROM_DIR   := baseroms/$(VERSION)
-BUILD_DIR     := build/$(VERSION)
+BUILD_DIR     := build/$(VERSION)$(BUILD_SUFFIX)
 EXTRACTED_DIR := extracted/$(VERSION)
 EXPECTED_DIR  := expected/$(BUILD_DIR)
 
@@ -380,6 +394,16 @@ TEXTURE_FILES_OUT := $(foreach f,$(TEXTURE_FILES_PNG_EXTRACTED:.png=.inc.c),$(f:
 # Find all .o files included in the spec
 SPEC_O_FILES := $(shell $(CPP) $(CPPFLAGS) -I. $(SPEC) | $(BUILD_DIR_REPLACE) | sed -n -E 's/^[ \t]*include[ \t]*"([a-zA-Z0-9/_.-]+\.o)"/\1/p')
 
+ifneq ($(RAM_4MB),0)
+# Generate the split asset files, see tools/split_assets.py
+SPLIT_RESULT := $(shell $(PYTHON) tools/split_assets.py $(EXTRACTED_DIR) $(BUILD_DIR) src include 2>&1)
+ifneq ($(SPLIT_RESULT),)
+  $(error split_assets.py failed: $(SPLIT_RESULT))
+endif
+SPLIT_O_FILES := $(shell cat $(BUILD_DIR)/split/objects.txt)
+SPEC_O_FILES += $(SPLIT_O_FILES)
+endif
+
 # Split out reloc files
 O_FILES := $(filter-out %_reloc.o,$(SPEC_O_FILES))
 OVL_RELOC_FILES := $(filter %_reloc.o,$(SPEC_O_FILES))
@@ -466,6 +490,9 @@ $(BUILD_DIR)/src/libultra/libc/llcvt.o: POSTPROCESS_OBJ := $(PYTHON) tools/set_o
 
 $(BUILD_DIR)/src/libultra/os/exceptasm.o: MIPS_VERSION := -mips3 -32
 $(BUILD_DIR)/src/libultra/os/exceptasm.o: POSTPROCESS_OBJ := $(PYTHON) tools/set_o32abi_bit.py
+
+$(BUILD_DIR)/src/boot/pager_asm.o: MIPS_VERSION := -mips3 -32
+$(BUILD_DIR)/src/boot/pager_asm.o: POSTPROCESS_OBJ := $(PYTHON) tools/set_o32abi_bit.py
 
 $(BUILD_DIR)/src/boot/fault.o: CFLAGS += -trapuv
 $(BUILD_DIR)/src/boot/fault_drawer.o: CFLAGS += -trapuv
@@ -629,8 +656,18 @@ $(BUILD_DIR)/%.ld: %.ld
 $(BUILD_DIR)/spec: $(SPEC) $(SPEC_INCLUDES)
 	$(CPP) $(CPPFLAGS) -I. $< | $(BUILD_DIR_REPLACE) > $@
 
+ifneq ($(RAM_4MB),0)
+PAGER_FRAME_COUNT := $(shell sed -n -E 's/^\#define PAGER_FRAME_COUNT ([0-9]+)$$/\1/p' include/pager.h | tail -1)
+
+$(BUILD_DIR)/functions.txt: $(O_FILES) tools/split_functions.py
+	$(PYTHON) tools/split_functions.py $(BUILD_DIR) $@
+
+$(LDSCRIPT): $(BUILD_DIR)/spec $(BUILD_DIR)/functions.txt spec/hot_functions.txt spec/paging.txt tools/buildtools/mkldscript_4mb.py include/pager.h $(BUILD_DIR)/split/objects.txt
+	$(PYTHON) tools/buildtools/mkldscript_4mb.py $< spec/paging.txt $@ --build-dir $(BUILD_DIR) --split-list $(BUILD_DIR)/split/objects.txt --functions $(BUILD_DIR)/functions.txt --hot spec/hot_functions.txt --hot-size $(PAGER_HOT_SIZE) --frame-count $(PAGER_FRAME_COUNT)
+else
 $(LDSCRIPT): $(BUILD_DIR)/spec
 	$(MKLDSCRIPT) $< $@
+endif
 
 $(BUILD_DIR)/dmadata/dmadata_table_spec.h $(BUILD_DIR)/dmadata/compress_ranges.txt &: $(BUILD_DIR)/spec
 	$(MKDMADATA) $< $(BUILD_DIR)/dmadata/dmadata_table_spec.h $(BUILD_DIR)/dmadata/compress_ranges.txt
@@ -653,7 +690,7 @@ $(BUILD_DIR)/src/makerom/rom_header.o: src/makerom/rom_header.s
 ifeq ($(COMPILER),ido)
 	$(CPP) $(CPPFLAGS) $(MIPS_BUILTIN_DEFS) $(IINC) $< | $(AS) $(ASFLAGS) $(IINC) $(ENDIAN) -o $@
 else
-	$(CCAS) -c $(CCASFLAGS) $(IINC) $(MIPS_VERSION) $(ASOPTFLAGS) -o $@ $<
+	$(CCAS) -c $(CCASFLAGS) $(CCASFLAGS_EXTRA) $(IINC) $(MIPS_VERSION) $(ASOPTFLAGS) -o $@ $<
 endif
 	$(OBJDUMP_CMD)
 
@@ -665,14 +702,14 @@ $(BUILD_DIR)/src/audio/lib/stack.o: $(EXTRACTED_DIR)/incbin/aspMainStack
 
 $(BUILD_DIR)/src/%.o: src/%.s
 ifeq ($(COMPILER),ido)
-	$(CCAS) -c $(CCASFLAGS) $(IINC) $(MIPS_VERSION) $(ASOPTFLAGS) -o $(@:.o=.tmp.o) $<
+	$(CCAS) -c $(CCASFLAGS) $(CCASFLAGS_EXTRA) $(IINC) $(MIPS_VERSION) $(ASOPTFLAGS) -o $(@:.o=.tmp.o) $<
 # IDO generates bad symbol tables, fix the symbol table with strip..
 	$(STRIP) $(@:.o=.tmp.o) -N dummy-symbol-name
 # but strip doesn't know about file-relative offsets in .mdebug and doesn't relocate them, ld will
 # segfault unless .mdebug is removed
 	$(OBJCOPY) --remove-section .mdebug $(@:.o=.tmp.o) $@
 else
-	$(CCAS) -c $(CCASFLAGS) $(IINC) $(MIPS_VERSION) $(ASOPTFLAGS) -o $@ $<
+	$(CCAS) -c $(CCASFLAGS) $(CCASFLAGS_EXTRA) $(IINC) $(MIPS_VERSION) $(ASOPTFLAGS) -o $@ $<
 endif
 	$(POSTPROCESS_OBJ) $@
 	$(OBJDUMP_CMD)
@@ -686,6 +723,12 @@ ifneq ($(COMPILER),gcc)
 else
 	$(CC) -c $(CFLAGS) $(IINC) $(WARNINGS) $(C_DEFINES) $(MIPS_VERSION) $(ENDIAN) $(OPTFLAGS) -o $@ $<
 endif
+
+# Only exists in the RAM_4MB build
+$(BUILD_DIR)/assets/%.o: $(BUILD_DIR)/split/assets/%.c
+	$(CC) -c $(CFLAGS) $(IINC) $(WARNINGS) $(C_DEFINES) $(MIPS_VERSION) $(ENDIAN) $(OPTFLAGS) -o $@ $<
+	$(OBJCOPY_BIN)
+	$(RM_MDEBUG)
 
 $(BUILD_DIR)/assets/%.o: assets/%.c
 	$(CC) -c $(CFLAGS) $(IINC) $(WARNINGS) $(C_DEFINES) $(MIPS_VERSION) $(ENDIAN) $(OPTFLAGS) -o $@ $<
@@ -718,6 +761,8 @@ $(BUILD_DIR)/src/overlays/%_reloc.o: $(BUILD_DIR)/spec
 	$(FADO) $$(tools/buildtools/reloc_prereq $< $(*F)) -n $(*F) -o $(@:.o=.s) -M $(@:.o=.d)
 	$(AS) $(ASFLAGS) $(ENDIAN) $(IINC) $(@:.o=.s) -o $@
 
+# .rodata is read-only in the RAM_4MB build
+ifeq ($(RAM_4MB),0)
 # Incremental link z_game_over data into rodata
 $(BUILD_DIR)/src/code/z_game_over.o: src/code/z_game_over.c
 	$(CC_CHECK_COMP) $(CC_CHECK_FLAGS) $(IINC) $(CC_CHECK_WARNINGS) $(C_DEFINES) $(MIPS_BUILTIN_DEFS) $<
@@ -726,6 +771,7 @@ $(BUILD_DIR)/src/code/z_game_over.o: src/code/z_game_over.c
 	@$(RM) $(@:.o=.tmp)
 	$(OBJDUMP_CMD)
 	$(RM_MDEBUG)
+endif
 
 # Incremental link audio/session_init data into rodata
 $(BUILD_DIR)/src/audio/session_init.o: src/audio/session_init.c $(BUILD_DIR)/assets/audio/soundfont_sizes.h $(BUILD_DIR)/assets/audio/sequence_sizes.h

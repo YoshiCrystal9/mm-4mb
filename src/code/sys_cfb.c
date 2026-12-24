@@ -2,6 +2,9 @@
 #include "buffers.h"
 #include "regs.h"
 #include "macros.h"
+#ifdef RAM_4MB
+#include "pager.h"
+#endif
 
 // Variables are put before most headers as a hacky way to bypass bss reordering
 OSViMode sNotebookViMode; // placeholder name
@@ -16,14 +19,14 @@ void* sCfbLoRes1;
 void* sCfbLoRes0;
 u16 (*gZBufferLoRes)[SCREEN_WIDTH * SCREEN_HEIGHT];
 u16 (*gWorkBufferLoRes)[SCREEN_WIDTH * SCREEN_HEIGHT];
-u64 (*gGfxSPTaskOutputBufferLoRes)[0x3000];
+u64 (*gGfxSPTaskOutputBufferLoRes)[GFX_SP_OUTPUT_BUFFER_COUNT];
 void* gGfxSPTaskOutputBufferEndLoRes;
 
 void* sCfbHiRes1;
 void* sCfbHiRes0;
 u16 (*gZBufferHiRes)[HIRES_BUFFER_WIDTH * HIRES_BUFFER_HEIGHT];
 u16 (*gWorkBufferHiRes)[HIRES_BUFFER_WIDTH * HIRES_BUFFER_HEIGHT];
-u64 (*gGfxSPTaskOutputBufferHiRes)[0x3000];
+u64 (*gGfxSPTaskOutputBufferHiRes)[GFX_SP_OUTPUT_BUFFER_COUNT];
 void* gGfxSPTaskOutputBufferEndHiRes;
 
 s16 gCfbWidth;
@@ -108,7 +111,11 @@ void SysCfb_Init(void) {
 
     do {
         sCfbHiRes1 = gLoBuffer.framebufferHiRes;
+#ifdef RAM_4MB
+        sCfbHiRes0 = NULL;
+#else
         sCfbHiRes0 = gHiBuffer.framebufferHiRes;
+#endif
     } while ((u64)0);
 
     SysCfb_SetLoResMode();
@@ -130,6 +137,20 @@ void* SysCfb_GetFramebuffer(s32 index) {
 void* SysCfb_GetZBuffer(void) {
     return gZBufferPtr;
 }
+
+#ifdef RAM_4MB
+void SysCfb_SetHiResFramebuffer(void* framebuffer) {
+    sCfbHiRes0 = framebuffer;
+}
+
+void SysCfb_HoldWorkBuffer(void) {
+    Pager_ReclaimMemory(gLoBuffer.workBuffer, (u8*)gLoBuffer.workBuffer + sizeof(gLoBuffer.workBuffer));
+}
+
+void SysCfb_LendWorkBuffer(void) {
+    Pager_LendMemory(gLoBuffer.workBuffer, (u8*)gLoBuffer.workBuffer + sizeof(gLoBuffer.workBuffer));
+}
+#endif
 
 void* SysCfb_GetWorkBuffer(void) {
     return gWorkBuffer;
