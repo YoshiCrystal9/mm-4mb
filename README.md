@@ -1,3 +1,8 @@
+This is a modified version of the original Majora's Mask decompilation project, slopped together so it works on retail consoles with only 4MB of ram (jumper pak).
+As an extra, there's some fixes for PAL consoles so it runs correctly and the sound pitch is correct...
+
+So far, testing has been fine, no game breaking bugs. I'll be updating this once I finish the game to find bugs.
+
 # Legend of Zelda: Majora's Mask (US) 1.0
 
 [![Build Status][gha-badge]][gha] [![Decompilation Progress][progress-badge]][progress] [![Contributors][contributors-badge]][contributors] [![Discord Channel][discord-badge]][discord]
