@@ -217,8 +217,11 @@ void Object_UpdateEntries(ObjectContext* objectCtx) {
                 } else {
 #ifdef RAM_4MB
                     // Actors rely on the objects of a room being available exactly one frame after they were spawned.
-                    // The data itself is loaded by Object_Allocate.
+                    // The data itself is loaded by Object_Allocate, except when the player changes to another form.
                     entry->dmaReq.vromAddr = objectFile->vromStart;
+                    if (i < objectCtx->numPersistentEntries) {
+                        DmaMgr_RequestSync(entry->segment, objectFile->vromStart, size);
+                    }
                 }
             } else {
                 entry->id = id;
